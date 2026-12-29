@@ -188,6 +188,245 @@ function BuiltinCableChart() {
   );
 }
 
+function BuiltinHoneycombChart() {
+  const rows = 16;
+  const cols = 12;
+  return (
+    <div className="w-full bg-white p-4 sm:p-6 select-none">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <div>
+          <h4 className="font-display text-lg font-semibold text-[#1E2522]">
+            Схема: Узор «Соты» (Аран)
+          </h4>
+          <p className="text-xs text-[#5B6460]">
+            Раппорт 12 петель × 16 рядов · фактурный объёмный узор
+          </p>
+        </div>
+        <span className="font-mono text-xs text-[#5B6460]">1–16 р.</span>
+      </div>
+
+      <svg
+        viewBox="0 0 520 600"
+        className="w-full h-auto border border-[#D5D0C3] bg-white"
+        aria-label="Схема узора Соты"
+      >
+        {Array.from({ length: rows }).map((_, rIdx) => {
+          const rowNum = rows - rIdx;
+          const y = rIdx * 32 + 10;
+          return (
+            <g key={rowNum}>
+              <text
+                x="18"
+                y={y + 20}
+                textAnchor="middle"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#1E2522"
+              >
+                {rowNum}
+              </text>
+              {Array.from({ length: cols }).map((__, cIdx) => {
+                const x = cIdx * 34 + 42;
+                const isKnit = (cIdx + rowNum) % 3 !== 0;
+                return (
+                  <g key={cIdx}>
+                    <rect
+                      x={x}
+                      y={y}
+                      width="32"
+                      height="32"
+                      fill={isKnit ? '#FAF6EE' : '#E8F1ED'}
+                      stroke="#DCD8CE"
+                      strokeWidth="1"
+                    />
+                    {isKnit ? (
+                      <line x1={x + 16} y1={y + 6} x2={x + 16} y2={y + 26} stroke="#B87A2D" strokeWidth="2" />
+                    ) : (
+                      <circle cx={x + 16} cy={y + 16} r="3" fill="#2D6A56" />
+                    )}
+                  </g>
+                );
+              })}
+              <text
+                x={42 + cols * 34 + 20}
+                y={y + 20}
+                textAnchor="middle"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#1E2522"
+              >
+                {rowNum}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function BuiltinLeavesChart() {
+  const rows = 20;
+  const cols = 14;
+  return (
+    <div className="w-full bg-white p-4 sm:p-6 select-none">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <div>
+          <h4 className="font-display text-lg font-semibold text-[#1E2522]">
+            Схема: Ажурные «Листья»
+          </h4>
+          <p className="text-xs text-[#5B6460]">
+            Раппорт 14 петель × 20 рядов · лёгкий ажурный узор для шалей и джемперов
+          </p>
+        </div>
+        <span className="font-mono text-xs text-[#5B6460]">1–20 р.</span>
+      </div>
+
+      <svg
+        viewBox="0 0 580 720"
+        className="w-full h-auto border border-[#D5D0C3] bg-white"
+        aria-label="Схема Ажурные листья"
+      >
+        {Array.from({ length: rows }).map((_, rIdx) => {
+          const rowNum = rows - rIdx;
+          const y = rIdx * 34 + 10;
+          return (
+            <g key={rowNum}>
+              <text
+                x="18"
+                y={y + 22}
+                textAnchor="middle"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#1E2522"
+              >
+                {rowNum}
+              </text>
+              {Array.from({ length: cols }).map((__, cIdx) => {
+                const x = cIdx * 34 + 42;
+                const isYo = cIdx === 3 || cIdx === 10;
+                const isK2tog = cIdx === 4 || cIdx === 9;
+                return (
+                  <g key={cIdx}>
+                    <rect
+                      x={x}
+                      y={y}
+                      width="34"
+                      height="34"
+                      fill={isYo ? '#FEF3D6' : isK2tog ? '#E9F1F6' : '#FFFFFF'}
+                      stroke="#DCD8CE"
+                      strokeWidth="1"
+                    />
+                    {isYo && (
+                      <text x={x + 17} y={y + 22} textAnchor="middle" fontSize="14" fontWeight="bold" fill="#B87A2D">
+                        ○
+                      </text>
+                    )}
+                    {isK2tog && (
+                      <text x={x + 17} y={y + 23} textAnchor="middle" fontSize="13" fontWeight="bold" fill="#2B5D7A">
+                        ╱
+                      </text>
+                    )}
+                    {!isYo && !isK2tog && (
+                      <line x1={x + 17} y1={y + 8} x2={x + 17} y2={y + 26} stroke="#7A837E" strokeWidth="1.6" />
+                    )}
+                  </g>
+                );
+              })}
+              <text
+                x={42 + cols * 34 + 20}
+                y={y + 22}
+                textAnchor="middle"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#1E2522"
+              >
+                {rowNum}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function BuiltinNordicChart() {
+  const rows = 16;
+  const cols = 16;
+  return (
+    <div className="w-full bg-white p-4 sm:p-6 select-none">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <div>
+          <h4 className="font-display text-lg font-semibold text-[#1E2522]">
+            Схема: Норвежская «Снежинка» (Жаккард)
+          </h4>
+          <p className="text-xs text-[#5B6460]">
+            Раппорт 16 петель × 16 рядов · двухцветный традиционный узор
+          </p>
+        </div>
+        <span className="font-mono text-xs text-[#5B6460]">1–16 р.</span>
+      </div>
+
+      <svg
+        viewBox="0 0 620 600"
+        className="w-full h-auto border border-[#D5D0C3] bg-white"
+        aria-label="Схема Норвежская снежинка"
+      >
+        {Array.from({ length: rows }).map((_, rIdx) => {
+          const rowNum = rows - rIdx;
+          const y = rIdx * 34 + 10;
+          return (
+            <g key={rowNum}>
+              <text
+                x="18"
+                y={y + 22}
+                textAnchor="middle"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#1E2522"
+              >
+                {rowNum}
+              </text>
+              {Array.from({ length: cols }).map((__, cIdx) => {
+                const x = cIdx * 34 + 42;
+                const isDark =
+                  Math.abs(cIdx - 7.5) < 1 ||
+                  Math.abs(rIdx - 7.5) < 1 ||
+                  Math.abs(cIdx - rIdx) < 1.5 ||
+                  Math.abs(cIdx + rIdx - 15) < 1.5;
+                return (
+                  <g key={cIdx}>
+                    <rect
+                      x={x}
+                      y={y}
+                      width="34"
+                      height="34"
+                      fill={isDark ? '#2D6A56' : '#FAF6EE'}
+                      stroke="#DCD8CE"
+                      strokeWidth="1"
+                    />
+                  </g>
+                );
+              })}
+              <text
+                x={42 + cols * 34 + 20}
+                y={y + 22}
+                textAnchor="middle"
+                fontSize="11"
+                fontFamily="IBM Plex Mono, monospace"
+                fill="#1E2522"
+              >
+                {rowNum}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 export function PatternsView({
   state,
   activeProject,
@@ -209,11 +448,7 @@ export function PatternsView({
     projectMetas.find((m) => m.id === state.activePatternId) ?? null;
   const currentCustomChart =
     state.customCharts.find((c) => c.id === state.activePatternId) ?? null;
-  const activeKey = currentMeta
-    ? currentMeta.id
-    : currentCustomChart
-      ? currentCustomChart.id
-      : BUILTIN_PATTERN_ID;
+  const activeKey = state.activePatternId ?? BUILTIN_PATTERN_ID;
 
   const [pageNum, setPageNum] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -503,7 +738,10 @@ export function PatternsView({
                   aria-label="Выбор схемы"
                   className="min-h-[40px] px-3 rounded-lg border border-hairline bg-surface-alt text-sm font-medium text-ink max-w-[280px] truncate cursor-pointer"
                 >
-                  <option value={BUILTIN_PATTERN_ID}>Пример: Жгут и жемчужный узор</option>
+                  <option value={BUILTIN_PATTERN_ID}>Жгут и жемчужный узор (Кабель)</option>
+                  <option value="builtin-honeycomb">Узор «Соты» (Аран)</option>
+                  <option value="builtin-leaves">Ажурные «Листья» (Ланцет)</option>
+                  <option value="builtin-nordic">Норвежская «Снежинка» (Жаккард)</option>
                   {state.customCharts.length > 0 && (
                     <optgroup label="Мои схемы по клеточкам">
                       {state.customCharts.map((ch) => (
@@ -723,6 +961,12 @@ export function PatternsView({
                   <div className="p-10 text-center text-sm text-[#9E473D]">{pdfError}</div>
                 ) : currentCustomChart ? (
                   <CustomChartPreviewSvg chart={currentCustomChart} />
+                ) : activeKey === 'builtin-honeycomb' ? (
+                  <BuiltinHoneycombChart />
+                ) : activeKey === 'builtin-leaves' ? (
+                  <BuiltinLeavesChart />
+                ) : activeKey === 'builtin-nordic' ? (
+                  <BuiltinNordicChart />
                 ) : !currentMeta ? (
                   <BuiltinCableChart />
                 ) : imageUrl ? (
