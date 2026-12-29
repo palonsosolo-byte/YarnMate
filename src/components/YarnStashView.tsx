@@ -209,6 +209,35 @@ export function YarnStashView({
     });
   }, [stash, query, weightFilter, onlyInStock]);
 
+  const chartData = useMemo(() => {
+    let activeUsedGrams = 0;
+    let doneUsedGrams = 0;
+    let freeGrams = 0;
+
+    for (const item of stash) {
+      const left = Math.max(0, item.skeinsTotal - item.skeinsUsed);
+      freeGrams += left * item.gramsPerSkein;
+    }
+
+    for (const p of projects) {
+      const progress = p.targetRows > 0 ? Math.min(1.0, p.rows / p.targetRows) : 0;
+      const g = p.estimatedGrams ? Math.round(p.estimatedGrams * progress) : (p.actualGrams ?? 0);
+      if (p.status === 'done') {
+        doneUsedGrams += p.estimatedGrams ?? g;
+      } else if (p.status === 'active' || p.status === 'paused') {
+        activeUsedGrams += g;
+      }
+    }
+
+    const total = activeUsedGrams + doneUsedGrams + freeGrams;
+    return {
+      activeUsedGrams,
+      doneUsedGrams,
+      freeGrams,
+      total: Math.max(1, total),
+    };
+  }, [stash, projects]);
+
   return (
     <div className="space-y-5">
       {/* KPI Summary Strip */}
@@ -238,6 +267,102 @@ export function YarnStashView({
           </span>
         </div>
       </div>
+
+      {/* Yarn Distribution Donut Chart */}
+      {stash.length > 0 && (
+        <div className="rounded-2xl border border-hairline bg-surface p-5 sm:p-6 flex flex-col md:flex-row items-center gap-6">
+          <div className="relative w-40 h-40 shrink-0 flex items-center justify-center">
+            <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">
+              <circle
+                cx="50"
+                cy="50"
+                r="40"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="16"
+                className="text-surface-muted"
+              />
+              {chartData.activeUsedGrams > 0 && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="40"
+                  fill="none"
+                  stroke="#2D6A56"
+                  strokeWidth="16"
+                  strokeDasharray={`${(chartData.activeUsedGrams / chartData.total) * 251.2} 251.2`}
+                  strokeDashoffset="0"
+                />
+              )}
+              {chartData.doneUsedGrams > 0 && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="40"
+                  fill="none"
+                  stroke="#B87A2D"
+                  strokeWidth="16"
+                  strokeDasharray={`${(chartData.doneUsedGrams / chartData.total) * 251.2} 251.2`}
+                  strokeDashoffset={-((chartData.activeUsedGrams / chartData.total) * 251.2)}
+                />
+              )}
+              {chartData.freeGrams > 0 && (
+                <circle
+                  cx="50"
+                  cy="50"
+                  r="40"
+                  fill="none"
+                  stroke="#C8B89F"
+                  strokeWidth="16"
+                  strokeDasharray={`${(chartData.freeGrams / chartData.total) * 251.2} 251.2`}
+                  strokeDashoffset={-(((chartData.activeUsedGrams + chartData.doneUsedGrams) / chartData.total) * 251.2)}
+                />
+              )}
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+              <span className="text-[10px] font-medium text-ink-muted uppercase tracking-wider">Всего</span>
+              <span className="font-mono text-sm font-bold text-ink">{chartData.total} г</span>
+            </div>
+          </div>
+
+          <div className="flex-1 w-full space-y-3">
+            <h4 className="font-display text-base font-semibold text-ink">
+              Распределение пряжи по проектам и запасу
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="rounded-xl border border-hairline bg-surface-alt p-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-full bg-[#2D6A56] shrink-0" />
+                  <span className="text-xs font-medium text-ink-muted">В работе по рядам</span>
+                </div>
+                <p className="mt-1.5 font-mono text-lg font-semibold text-ink tabular-nums">
+                  {chartData.activeUsedGrams} г <span className="text-xs font-normal text-ink-muted">({Math.round((chartData.activeUsedGrams / chartData.total) * 100)}%)</span>
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-hairline bg-surface-alt p-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-full bg-[#B87A2D] shrink-0" />
+                  <span className="text-xs font-medium text-ink-muted">Завершённые проекты</span>
+                </div>
+                <p className="mt-1.5 font-mono text-lg font-semibold text-ink tabular-nums">
+                  {chartData.doneUsedGrams} г <span className="text-xs font-normal text-ink-muted">({Math.round((chartData.doneUsedGrams / chartData.total) * 100)}%)</span>
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-hairline bg-surface-alt p-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-full bg-[#C8B89F] shrink-0" />
+                  <span className="text-xs font-medium text-ink-muted">Свободный запас</span>
+                </div>
+                <p className="mt-1.5 font-mono text-lg font-semibold text-ink tabular-nums">
+                  {chartData.freeGrams} г <span className="text-xs font-normal text-ink-muted">({Math.round((chartData.freeGrams / chartData.total) * 100)}%)</span>
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Controls: Search, Weight filter, In-stock toggle, Add button */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -395,14 +520,14 @@ export function YarnStashView({
                           <span className="font-medium text-ink">Проекты:</span>{' '}
                           {linkedProjects
                             .map((p) => {
+                              const progress = p.targetRows > 0 ? Math.min(1.0, p.rows / p.targetRows) : 0;
+                              const usedGrams = p.estimatedGrams ? Math.round(p.estimatedGrams * progress) : 0;
                               const tag =
                                 p.yarnDeducted && p.deductedSkeins
                                   ? `списано ${formatNumber(p.deductedSkeins)} мот.`
                                   : p.status === 'done'
-                                    ? 'готово'
-                                    : p.plannedSkeins
-                                      ? `план ${formatNumber(p.plannedSkeins)} мот.`
-                                      : 'в работе';
+                                    ? `готово (${usedGrams} г)`
+                                    : `${Math.round(progress * 100)}% (${usedGrams} г, ${p.rows}/${p.targetRows} р.)`;
                               return `${p.name} (${tag})`;
                             })
                             .join(', ')}

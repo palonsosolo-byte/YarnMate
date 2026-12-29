@@ -531,7 +531,11 @@ export function ProjectsView({
     ctx.font = '500 22px system-ui, sans-serif';
     ctx.fillText(`Связано вместе с ${state.pet.name} · YarnMate`, 86, 1068);
 
-    const petLevel = getPetLevelInfo(state.totalRowsAllTime).level;
+    const petLevel = getPetLevelInfo(
+      state.totalRowsAllTime,
+      state.pet.hasChosenStarter,
+      state.pet.hatchedAtTotalRows
+    ).level;
     const petVisual = getPetStageVisual(
       state.pet.species,
       project.endPetLevel ?? petLevel
@@ -721,10 +725,10 @@ export function ProjectsView({
                           {project.story.occasion ? ` · ${project.story.occasion}` : ''}
                         </p>
                       )}
-                      {(project.estimatedGrams || project.actualGrams) && (
+                      {(project.estimatedGrams || project.actualGrams !== undefined) && (
                         <p className="tabular-nums">
-                          Расход: {project.actualGrams ?? 0} г факт / {project.estimatedGrams ?? '—'} г расчёт
-                          {project.estimatedMeters ? ` (${project.estimatedMeters} м)` : ''}
+                          Расход по рядам: <span className="text-ink">{project.actualGrams ?? 0} г</span> ({pct}%) / {project.estimatedGrams ?? '—'} г расчёт
+                          {project.actualMeters ? ` (${project.actualMeters} м)` : ''}
                         </p>
                       )}
                       <p className="tabular-nums">Старт: {project.startDate}</p>

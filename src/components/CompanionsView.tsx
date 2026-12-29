@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Lock } from 'lucide-react';
 import {
   getPetLevelInfo,
+  meetsPetLevelRequirement,
   PET_CATALOG,
   PetCatalogItem,
   Rarity,
@@ -25,13 +26,21 @@ export function CompanionsView({
 }: CompanionsViewProps) {
   const [rarityFilter, setRarityFilter] = useState<'all' | Rarity>('all');
 
-  const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
+  const isHatched = state.pet.hasChosenStarter;
+  const levelInfo = getPetLevelInfo(
+    state.totalRowsAllTime,
+    isHatched,
+    state.pet.hatchedAtTotalRows
+  );
   const currentPet =
     PET_CATALOG.find((p) => p.id === state.pet.species) ?? PET_CATALOG[0];
   const currentRarity = RARITY_META[currentPet.rarity];
-  const unlockedCount = PET_CATALOG.filter((p) =>
-    state.pet.unlockedSpecies.includes(p.id)
-  ).length;
+  const unlockedCount = PET_CATALOG.filter((p) => {
+    const isLeg = p.rarity === 'legendary';
+    return isHatched
+      ? state.pet.unlockedSpecies.includes(p.id) && (!isLeg || Boolean(state.pet.legendaryUnlocked))
+      : !p.starter && !isLeg && state.pet.unlockedSpecies.includes(p.id);
+  }).length;
 
   const filterList = (items: PetCatalogItem[]) =>
     rarityFilter === 'all' ? items : items.filter((p) => p.rarity === rarityFilter);
@@ -40,21 +49,20 @@ export function CompanionsView({
     {
       key: 'starter' as const,
       title: 'Стартовые спутники',
-      subtitle: 'Доступны сразу с первого ряда',
+      subtitle: 'Один выпадает случайно из яйца (по 33%), двух других можно открыть за клубки',
       gridClass: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3',
       items: filterList(PET_CATALOG.filter((p) => p.starter)),
     },
     {
       key: 'collectible' as const,
       title: 'Коллекционные спутники',
-      subtitle: 'Можно пригласить за заработанные клубки',
+      subtitle: 'Можно пригласить за заработанные клубки (легендарный — с 10-го уровня)',
       gridClass: 'grid-cols-1 sm:grid-cols-2',
       items: filterList(PET_CATALOG.filter((p) => !p.starter)),
     },
   ].filter((g) => g.items.length > 0);
 
   const renderStatusLabel = (pet: PetCatalogItem, unlocked: boolean) => {
-    if (pet.starter) return 'Стартовый';
     if (unlocked) return 'В коллекции';
     if (pet.cost === 0) return 'Особый';
     return `${pet.cost} кл.`;
@@ -68,7 +76,7 @@ export function CompanionsView({
           <PetPortrait
             species={state.pet.species}
             level={levelInfo.level}
-            interactive
+            interactive={isHatched}
             size="sm"
             className="shrink-0"
           />
@@ -76,17 +84,23 @@ export function CompanionsView({
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-ink">
               Спутники для вязания
             </h2>
-            <p className="mt-1 text-xs sm:text-sm text-ink-muted">
-              Сейчас с вами: <strong className="text-ink">{currentPet.name}</strong>
-              <span aria-hidden="true"> · </span>
-              <span className={`font-semibold ${currentRarity.textClass}`}>
-                {currentRarity.labelPet}
-              </span>
-              <span aria-hidden="true"> · </span>
-              <span className="tabular-nums">
-                Открыто {unlockedCount} из {PET_CATALOG.length}
-              </span>
-            </p>
+            {!isHatched ? (
+              <p className="mt-1 text-xs sm:text-sm text-ink-muted">
+                Яйцо ещё не вылупилось — нажмите на него 10 раз во вкладке «Питомец и стадии» или на «Главной».
+              </p>
+            ) : (
+              <p className="mt-1 text-xs sm:text-sm text-ink-muted">
+                Сейчас с вами: <strong className="text-ink">{currentPet.name}</strong>
+                <span aria-hidden="true"> · </span>
+                <span className={`font-semibold ${currentRarity.textClass}`}>
+                  {currentRarity.labelPet}
+                </span>
+                <span aria-hidden="true"> · </span>
+                <span className="tabular-nums">
+                  Открыто {unlockedCount} из {PET_CATALOG.length}
+                </span>
+              </p>
+            )}
           </div>
         </div>
 
@@ -147,10 +161,28 @@ export function CompanionsView({
 
           <div className={`grid ${group.gridClass} gap-4`}>
             {group.items.map((pet) => {
-              const unlocked = state.pet.unlockedSpecies.includes(pet.id);
-              const active = state.pet.species === pet.id;
-              const canAfford = state.yarnCoins >= pet.cost;
+              const isLegendary = pet.rarity === 'legendary';
+              const unlocked = isHatched
+                ? state.pet.unlockedSpecies.includes(pet.id) &&
+                  (!isLegendary || Boolean(state.pet.legendaryUnlocked))
+                : !pet.starter && !isLegendary && state.pet.unlockedSpecies.includes(pet.id);
+              const active = unlocked && state.pet.species === pet.id;
+              const meetsLevelReq = meetsPetLevelRequirement(pet, levelInfo.level);
+              const hasCoins = state.yarnCoins >= pet.cost;
+              const canPurchase = isHatched && meetsLevelReq && hasCoins;
               const rarityMeta = RARITY_META[pet.rarity];
+
+              const buyButtonLabel = pet.requiredLevel
+                ? !meetsLevelReq && !hasCoins
+                  ? `Ур. ${pet.requiredLevel} и ${pet.cost} кл.`
+                  : !meetsLevelReq
+                    ? `Нужен ур. ${pet.requiredLevel}`
+                    : !hasCoins
+                      ? `Нужно ${pet.cost} кл.`
+                      : `Пригласить (${pet.cost})`
+                : pet.cost > 0
+                  ? `Пригласить (${pet.cost})`
+                  : 'Пригласить';
 
               return (
                 <article
@@ -187,6 +219,26 @@ export function CompanionsView({
                       <p className="mt-1 text-xs text-ink-muted leading-relaxed">
                         {pet.description}
                       </p>
+                      {!unlocked && pet.requiredLevel && (
+                        <div className="mt-2.5 pt-2 border-t border-hairline space-y-1 text-xs tabular-nums">
+                          <div className={isHatched && meetsLevelReq ? 'text-sage font-medium' : 'text-ink-muted'}>
+                            <span>Условие: Ур. {pet.requiredLevel} питомца</span>
+                            <span aria-hidden="true"> · </span>
+                            <span>
+                              {!isHatched
+                                ? 'сначала вылупите яйцо'
+                                : meetsLevelReq
+                                  ? 'выполнено'
+                                  : `сейчас ур. ${levelInfo.level}`}
+                            </span>
+                          </div>
+                          <div className={hasCoins ? 'text-sage font-medium' : 'text-ink-muted'}>
+                            <span>Стоимость: {pet.cost} клубков</span>
+                            <span aria-hidden="true"> · </span>
+                            <span>{hasCoins ? 'достаточно' : `сейчас ${state.yarnCoins} кл.`}</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -194,13 +246,23 @@ export function CompanionsView({
                     <span className="text-xs text-ink-muted tabular-nums">
                       {renderStatusLabel(pet, unlocked)}
                       <span aria-hidden="true"> · </span>
-                      <span>{pet.hasFullStageArt ? 'Pixar · 6 стадий' : 'Pixar 3D'}</span>
+                      <span>
+                        {!unlocked && pet.requiredLevel
+                          ? `Ур. ${pet.requiredLevel}`
+                          : pet.hasFullStageArt
+                            ? 'Pixar · 6 стадий'
+                            : 'Pixar 3D'}
+                      </span>
                     </span>
 
                     {active ? (
                       <span className="inline-flex items-center gap-1 min-h-[44px] px-3 text-xs font-semibold text-sage whitespace-nowrap shrink-0">
                         <Check className="w-3.5 h-3.5" />
                         Выбран
+                      </span>
+                    ) : !isHatched ? (
+                      <span className="text-xs text-ink-muted whitespace-nowrap shrink-0">
+                        {pet.requiredLevel ? `Ждёт вылупления · Ур. ${pet.requiredLevel}` : 'Ждёт вылупления'}
                       </span>
                     ) : unlocked ? (
                       <button
@@ -214,11 +276,11 @@ export function CompanionsView({
                       <button
                         type="button"
                         onClick={() => onBuySpecies(pet.id)}
-                        disabled={!canAfford}
-                        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-amber text-white text-xs font-medium whitespace-nowrap shrink-0 hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity cursor-pointer"
+                        disabled={!canPurchase}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-lg bg-amber text-white text-xs font-medium whitespace-nowrap shrink-0 hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition-opacity cursor-pointer tabular-nums"
                       >
                         <Lock className="w-3 h-3" />
-                        {pet.cost > 0 ? `Пригласить (${pet.cost})` : 'Пригласить'}
+                        {buyButtonLabel}
                       </button>
                     )}
                   </div>

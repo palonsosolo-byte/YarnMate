@@ -170,7 +170,14 @@ export function YarnMiniGame({ state, isDrowsy, onFinishRound }: YarnMiniGamePro
         <div className="pointer-events-none absolute bottom-2 right-3 w-24 sm:w-28 aspect-square opacity-95 z-10">
           <PetPortrait
             species={state.pet.species}
-            level={getPetLevelInfo(state.totalRowsAllTime).level}
+            level={
+              getPetLevelInfo(
+                state.totalRowsAllTime,
+                state.pet.hasChosenStarter,
+                state.pet.hatchedAtTotalRows
+              ).level
+            }
+            eggTaps={state.pet.eggTaps}
             isKnitting={phase === 'playing'}
             isDrowsy={isDrowsy && phase !== 'playing'}
             reactKey={petBounceKey}
@@ -189,9 +196,10 @@ export function YarnMiniGame({ state, isDrowsy, onFinishRound }: YarnMiniGamePro
               Поймай клубок
             </h3>
             <p className="mt-2 max-w-md text-sm text-ink-muted leading-relaxed">
-              За 30 секунд ловите катящиеся клубки вместе с {state.pet.name}.
-              Обычный клубок — +1 очко, золотой — +3 очка. За каждые 5 очков вы
-              получаете 1 бонусный клубок (до {DAILY_BONUS_CAP} в день).
+              За 30 секунд ловите катящиеся клубки вместе с{' '}
+              {state.pet.hasChosenStarter ? state.pet.name : 'таинственным яйцом'}. Обычный
+              клубок — +1 очко, золотой — +3 очка. За каждые 5 очков вы получаете 1 бонусный
+              клубок (до {DAILY_BONUS_CAP} в день).
             </p>
             <button
               type="button"

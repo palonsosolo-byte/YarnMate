@@ -1,8 +1,12 @@
 import {
   EASY_DAILY_QUESTS,
+  EGG_TAPS_REQUIRED,
   getPetLevelInfo,
+  LEGENDARY_PET_REQUIRED_LEVEL,
   MEDIUM_DAILY_QUESTS,
+  PET_CATALOG,
   QuestTemplate,
+  STARTER_PET_SPECIES,
   WEEKLY_QUESTS,
 } from '../data/catalog';
 import {
@@ -542,7 +546,9 @@ export function createInitialState(): AppState {
       species: 'kitten',
       name: 'Тёплая Лапка',
       hasChosenStarter: false,
-      unlockedSpecies: ['kitten', 'owl', 'dragon', 'ninja_cat'],
+      eggTaps: 0,
+      legendaryUnlocked: false,
+      unlockedSpecies: [],
       unlockedFrames: ['classic', 'botanical', 'pixar_yarn'],
       activeFrame: 'pixar_yarn',
       lastKnitAt: d1.getTime(),
@@ -597,7 +603,9 @@ export function createResetState(): AppState {
       species: 'kitten',
       name: 'Тёплая Лапка',
       hasChosenStarter: false,
-      unlockedSpecies: ['kitten'],
+      eggTaps: 0,
+      legendaryUnlocked: false,
+      unlockedSpecies: [],
       unlockedFrames: ['classic', 'pixar_yarn'],
       activeFrame: 'pixar_yarn',
       lastKnitAt: 0,
@@ -646,8 +654,56 @@ export function normalizeLoadedAppState(
   const now = new Date();
   const todayKey = formatDateKey(now);
   const mergedPet = { ...fallback.pet, ...(parsed.pet ?? {}) };
-  const unlockedSet = new Set(mergedPet.unlockedSpecies);
-  unlockedSet.add('ninja_cat');
+  const isHatched = Boolean(mergedPet.hasChosenStarter);
+  const rawEggTaps = Number(mergedPet.eggTaps ?? 0);
+  const safeEggTaps = isHatched
+    ? EGG_TAPS_REQUIRED
+    : Math.max(0, Math.min(EGG_TAPS_REQUIRED - 1, Number.isFinite(rawEggTaps) ? Math.round(rawEggTaps) : 0));
+  const rawHatchedAt = mergedPet.hatchedAtTotalRows;
+  const safeHatchedAtTotalRows =
+    isHatched && typeof rawHatchedAt === 'number' && Number.isFinite(rawHatchedAt)
+      ? Math.max(0, Math.round(rawHatchedAt))
+      : undefined;
+  const safeTotalRows = Math.max(
+    0,
+    Number(parsed.totalRowsAllTime ?? fallback.totalRowsAllTime) || 0
+  );
+  const currentPetLevel = getPetLevelInfo(
+    safeTotalRows,
+    isHatched,
+    safeHatchedAtTotalRows
+  ).level;
+  const hasPaidLegendary =
+    Boolean(mergedPet.legendaryUnlocked) &&
+    isHatched &&
+    currentPetLevel >= LEGENDARY_PET_REQUIRED_LEVEL;
+
+  const legendaryIds = PET_CATALOG.filter((p) => p.rarity === 'legendary').map((p) => p.id);
+  const unlockedSet = new Set(mergedPet.unlockedSpecies ?? []);
+  if (!isHatched) {
+    STARTER_PET_SPECIES.forEach((s) => unlockedSet.delete(s));
+  }
+  if (!hasPaidLegendary) {
+    legendaryIds.forEach((id) => unlockedSet.delete(id));
+  }
+
+  let safeSpecies = mergedPet.species;
+  if (isHatched) {
+    if (!unlockedSet.has(safeSpecies)) {
+      const nextAvailable = Array.from(unlockedSet).find(
+        (id) => hasPaidLegendary || !legendaryIds.includes(id)
+      );
+      if (nextAvailable) {
+        safeSpecies = nextAvailable;
+      } else {
+        safeSpecies = 'kitten';
+        unlockedSet.add('kitten');
+      }
+    }
+  } else if (legendaryIds.includes(safeSpecies)) {
+    safeSpecies = 'kitten';
+  }
+
   const unlockedFramesSet = new Set(mergedPet.unlockedFrames ?? []);
   unlockedFramesSet.add('classic');
   unlockedFramesSet.add('pixar_yarn');
@@ -679,6 +735,11 @@ export function normalizeLoadedAppState(
     ...parsed,
     pet: {
       ...mergedPet,
+      species: safeSpecies,
+      hasChosenStarter: isHatched,
+      eggTaps: safeEggTaps,
+      hatchedAtTotalRows: safeHatchedAtTotalRows,
+      legendaryUnlocked: hasPaidLegendary,
       unlockedSpecies: Array.from(unlockedSet),
       unlockedFrames: Array.from(unlockedFramesSet),
     },

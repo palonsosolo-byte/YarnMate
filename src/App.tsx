@@ -38,9 +38,13 @@ import {
   subscribeToCloudState,
 } from './firebase/syncService';
 import {
+  EGG_TAPS_REQUIRED,
   FRAME_CATALOG,
   getPetLevelInfo,
+  meetsPetLevelRequirement,
   PET_CATALOG,
+  pickRandomStarterSpecies,
+  STARTER_PET_SPECIES,
 } from './data/catalog';
 import { applyThemeToDocument, normalizeHex } from './data/themes';
 import {
@@ -439,6 +443,17 @@ export default function App() {
     draft.dailyChallenge = questToLegacyDailyChallenge(nextQuests.easyDaily);
   };
 
+  const updateProjectYarnProgress = (project: Project): Project => {
+    const progress = project.targetRows > 0 ? Math.min(1.0, project.rows / project.targetRows) : 0;
+    const actualGrams = project.estimatedGrams !== undefined ? Math.round(project.estimatedGrams * progress) : project.actualGrams;
+    const actualMeters = project.estimatedMeters !== undefined ? Math.round(project.estimatedMeters * progress) : project.actualMeters;
+    return {
+      ...project,
+      actualGrams,
+      actualMeters,
+    };
+  };
+
   // Counter update handler with linked repeat/section cycle automation
   const handleChangeCounter = useCallback(
     (kind: CounterKind, delta: number) => {
@@ -499,10 +514,18 @@ export default function App() {
             const todayKey = formatDateKey();
             nextState.dailyRowsMap[todayKey] = (nextState.dailyRowsMap[todayKey] ?? 0) + realDelta;
 
-            const oldLevel = getPetLevelInfo(prev.totalRowsAllTime).level;
+            const oldLevel = getPetLevelInfo(
+              prev.totalRowsAllTime,
+              prev.pet.hasChosenStarter,
+              prev.pet.hatchedAtTotalRows
+            ).level;
             nextState.totalRowsAllTime = prev.totalRowsAllTime + realDelta;
-            const newLevelInfo = getPetLevelInfo(nextState.totalRowsAllTime);
-            if (newLevelInfo.level > oldLevel) {
+            const newLevelInfo = getPetLevelInfo(
+              nextState.totalRowsAllTime,
+              nextState.pet.hasChosenStarter,
+              nextState.pet.hatchedAtTotalRows
+            );
+            if (newLevelInfo.level > oldLevel && nextState.pet.hasChosenStarter) {
               noticeToShow = `${prev.pet.name} вырос до уровня ${newLevelInfo.level} («${newLevelInfo.title}»)!`;
               shouldVibeReminder = true;
             }
@@ -526,13 +549,13 @@ export default function App() {
           advanceChallenge(nextState, 'section', 1);
         }
 
-        nextState.projects[projIdx] = {
+        nextState.projects[projIdx] = updateProjectYarnProgress({
           ...target,
           [kind]: nextVal,
           repeats: kind === 'repeats' ? nextVal : nextRepeats,
           sections: kind === 'sections' ? nextVal : nextSections,
           reminders: nextReminders,
-        };
+        });
 
         return nextState;
       });
@@ -768,18 +791,102 @@ export default function App() {
     });
   };
 
+  const [justHatchedSpecies, setJustHatchedSpecies] = useState<PetSpecies | null>(null);
+
+  const handleTapEgg = () => {
+    if (state.pet.hasChosenStarter) return;
+    const currentTaps = Math.max(0, Math.min(EGG_TAPS_REQUIRED, state.pet.eggTaps ?? 0));
+    const nextTapCount = Math.min(EGG_TAPS_REQUIRED, currentTaps + 1);
+    const willHatch = nextTapCount >= EGG_TAPS_REQUIRED;
+    const picked = willHatch ? pickRandomStarterSpecies() : null;
+
+    setState((prev) => {
+      if (prev.pet.hasChosenStarter) return prev;
+      const prevTaps = Math.max(0, Math.min(EGG_TAPS_REQUIRED, prev.pet.eggTaps ?? 0));
+      const updatedTaps = Math.min(EGG_TAPS_REQUIRED, prevTaps + 1);
+
+      if (updatedTaps >= EGG_TAPS_REQUIRED && picked) {
+        const starterSet = new Set(STARTER_PET_SPECIES);
+        const preservedNonStarters = prev.pet.unlockedSpecies.filter(
+          (s) => !starterSet.has(s) && (s !== 'ninja_cat' || Boolean(prev.pet.legendaryUnlocked))
+        );
+        return {
+          ...prev,
+          pet: {
+            ...prev.pet,
+            species: picked,
+            hasChosenStarter: true,
+            eggTaps: EGG_TAPS_REQUIRED,
+            hatchedAtTotalRows: prev.totalRowsAllTime,
+            unlockedSpecies: Array.from(new Set([...preservedNonStarters, picked])),
+          },
+        };
+      }
+
+      return {
+        ...prev,
+        pet: {
+          ...prev.pet,
+          eggTaps: updatedTaps,
+        },
+      };
+    });
+
+    if (willHatch && picked) {
+      vibrate([60, 40, 90]);
+      setJustHatchedSpecies(picked);
+      const item = PET_CATALOG.find((p) => p.id === picked);
+      showNotice(
+        `Поздравляем! Из яйца вылупился ${item?.name ?? 'питомец'} и получил 1-й уровень!`
+      );
+    } else {
+      vibrate(14);
+    }
+  };
+
   const handleSelectSpecies = (species: PetSpecies) => {
-    setState((prev) => ({
-      ...prev,
-      pet: { ...prev.pet, species, hasChosenStarter: true },
-    }));
+    setState((prev) => {
+      const target = PET_CATALOG.find((p) => p.id === species);
+      if (
+        !prev.pet.hasChosenStarter ||
+        !prev.pet.unlockedSpecies.includes(species) ||
+        (target?.rarity === 'legendary' && !prev.pet.legendaryUnlocked)
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        pet: { ...prev.pet, species },
+      };
+    });
   };
 
   const handleBuySpecies = (id: PetSpecies) => {
     const item = PET_CATALOG.find((p) => p.id === id);
-    if (!item) return;
+    if (!item || !state.pet.hasChosenStarter || state.pet.unlockedSpecies.includes(id)) return;
+    const currentLevel = getPetLevelInfo(
+      state.totalRowsAllTime,
+      state.pet.hasChosenStarter,
+      state.pet.hatchedAtTotalRows
+    ).level;
+    if (!meetsPetLevelRequirement(item, currentLevel) || state.yarnCoins < item.cost) {
+      return;
+    }
+
     setState((prev) => {
-      if (prev.pet.unlockedSpecies.includes(id) || prev.yarnCoins < item.cost) return prev;
+      const prevLevel = getPetLevelInfo(
+        prev.totalRowsAllTime,
+        prev.pet.hasChosenStarter,
+        prev.pet.hatchedAtTotalRows
+      ).level;
+      if (
+        !prev.pet.hasChosenStarter ||
+        prev.pet.unlockedSpecies.includes(id) ||
+        !meetsPetLevelRequirement(item, prevLevel) ||
+        prev.yarnCoins < item.cost
+      ) {
+        return prev;
+      }
       return {
         ...prev,
         yarnCoins: prev.yarnCoins - item.cost,
@@ -787,9 +894,11 @@ export default function App() {
           ...prev.pet,
           unlockedSpecies: [...prev.pet.unlockedSpecies, id],
           species: id,
+          ...(item.rarity === 'legendary' ? { legendaryUnlocked: true } : {}),
         },
       };
     });
+    vibrate(item.rarity === 'legendary' ? [60, 40, 90] : 24);
     showNotice(`${item.name} теперь с вами!`);
   };
 
@@ -818,23 +927,27 @@ export default function App() {
   };
 
   const handleSaveProject = (project: Project, isNew: boolean) => {
-    const currentLevel = getPetLevelInfo(state.totalRowsAllTime).level;
+    const currentLevel = getPetLevelInfo(
+      state.totalRowsAllTime,
+      state.pet.hasChosenStarter,
+      state.pet.hatchedAtTotalRows
+    ).level;
     setState((prev) => {
       const next: AppState = {
         ...prev,
         dailyChallenge: { ...prev.dailyChallenge },
         projects: isNew
-          ? [{ ...project, startPetLevel: currentLevel }, ...prev.projects]
+          ? [{ ...updateProjectYarnProgress(project), startPetLevel: currentLevel }, ...prev.projects]
           : prev.projects.map((p) =>
               p.id === project.id
-                ? {
+                ? updateProjectYarnProgress({
                     ...project,
                     endPetLevel: project.status === 'done' ? currentLevel : project.endPetLevel,
                     finishedDate:
                       project.status === 'done' && !project.finishedDate
                         ? formatDateKey()
                         : project.finishedDate,
-                  }
+                  })
                 : p
             ),
         activeProjectId: isNew ? project.id : prev.activeProjectId,
@@ -865,7 +978,11 @@ export default function App() {
     status: ProjectStatus,
     deduction?: { stashItemId?: string; skeins?: number; returnToStash?: boolean }
   ) => {
-    const lvl = getPetLevelInfo(state.totalRowsAllTime).level;
+    const lvl = getPetLevelInfo(
+      state.totalRowsAllTime,
+      state.pet.hasChosenStarter,
+      state.pet.hatchedAtTotalRows
+    ).level;
     let noticeMsg: string | null = null;
 
     setState((prev) => {
@@ -941,7 +1058,7 @@ export default function App() {
       projects: prev.projects.map((p) => {
         if (p.id !== projectId) return p;
         const primary = payload.primaryYarn;
-        return {
+        const updated = {
           ...p,
           estimatedGrams: payload.grams,
           estimatedMeters: payload.meters,
@@ -952,6 +1069,7 @@ export default function App() {
           secondaryYarn: payload.secondaryYarn === null ? undefined : (payload.secondaryYarn ?? p.secondaryYarn),
           yarnBlendSummary: payload.yarnBlendSummary,
         };
+        return updateProjectYarnProgress(updated);
       }),
     }));
   };
@@ -966,7 +1084,7 @@ export default function App() {
       ...prev,
       projects: prev.projects.map((p) =>
         p.id === projectId
-          ? { ...p, targetRows, gaugeStitches10cm, gaugeRows10cm }
+          ? updateProjectYarnProgress({ ...p, targetRows, gaugeStitches10cm, gaugeRows10cm })
           : p
       ),
     }));
@@ -1299,43 +1417,12 @@ export default function App() {
         />
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-28 lg:py-7">
-        {!state.pet.hasChosenStarter && (activeTab === 'home' || activeTab === 'counter') && (
-          <div className="mb-5 rounded-2xl border border-hairline bg-surface p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-0.5">
-              <h2 className="font-display text-lg font-semibold text-ink">
-                Выберите первого спутника
-              </h2>
-              <p className="text-xs text-ink-muted">
-                Котёнок, Сова или Дракончик будут расти вместе с вашими рядами — без наказаний и потерь.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              {PET_CATALOG.filter((p) => p.starter).map((pet) => (
-                <button
-                  key={pet.id}
-                  type="button"
-                  onClick={() => handleSelectSpecies(pet.id)}
-                  className="inline-flex items-center gap-2.5 pl-1.5 pr-4 py-1.5 rounded-xl border border-hairline bg-surface-alt hover:border-sage hover:bg-sage-soft transition-colors cursor-pointer"
-                >
-                  <PetPortrait
-                    species={pet.id}
-                    stageOverride="experienced"
-                    size="sm"
-                    className="!w-10 !h-10 !rounded-lg"
-                  />
-                  <span className="text-sm font-medium text-ink whitespace-nowrap">{pet.name}</span>
-                </button>
-              ))}
-              <PWAInstallButton compact showFallbackGuide={false} />
-            </div>
-          </div>
-        )}
-
         {activeTab === 'home' && (
           <HomeView
             state={state}
             quests={activeQuests}
             activeProject={activeProject}
+            justHatchedSpecies={justHatchedSpecies}
             onNavigate={setActiveTab}
             onQuickAddRow={() => handleChangeCounter('rows', 1)}
             onCreateProject={() => {
@@ -1343,6 +1430,8 @@ export default function App() {
               setCreateProjectSignal((s) => s + 1);
             }}
             onClaimQuest={handleClaimQuest}
+            onTapEgg={handleTapEgg}
+            onDismissHatchBanner={() => setJustHatchedSpecies(null)}
           />
         )}
 
@@ -1375,6 +1464,9 @@ export default function App() {
         {activeTab === 'pet' && (
           <PetView
             state={state}
+            justHatchedSpecies={justHatchedSpecies}
+            onTapEgg={handleTapEgg}
+            onDismissHatchBanner={() => setJustHatchedSpecies(null)}
             onSelectSpecies={handleSelectSpecies}
             onRenamePet={(name) => setState((prev) => ({ ...prev, pet: { ...prev.pet, name } }))}
             onBuyOrSelectFrame={handleBuyOrSelectFrame}

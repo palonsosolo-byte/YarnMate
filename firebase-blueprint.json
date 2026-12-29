@@ -68,7 +68,7 @@
         },
         "appData": {
           "type": "object",
-          "description": "Native Firestore map containing YarnMate projects, yarnStash, sessions, pet, yarnGame, dailyChallenge, quests (easyDaily, mediumDaily, weekly), customCharts, pdfMetas, counters, theme, accentTheme, customAccentHex, and preferences."
+          "description": "Native Firestore map containing YarnMate projects, yarnStash, sessions, pet (including hasChosenStarter, eggTaps 0..10, hatchedAtTotalRows, and legendaryUnlocked), yarnGame, dailyChallenge, quests (easyDaily, mediumDaily, weekly), customCharts, pdfMetas, counters, theme, accentTheme, customAccentHex, and preferences."
         },
         "createdAt": {
           "type": "string",

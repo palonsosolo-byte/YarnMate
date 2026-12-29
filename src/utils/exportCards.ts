@@ -87,9 +87,15 @@ export async function exportProjectPng(project: Project, state: AppState): Promi
   const frameId: WallFrame = project.wallFrameId ?? state.pet.activeFrame;
   const frame = FRAME_CATALOG.find((f) => f.id === frameId) ?? FRAME_CATALOG[0];
   const { evenings, totalMinutes } = getProjectSessionStats(project, state);
-  const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
+  const levelInfo = getPetLevelInfo(
+    state.totalRowsAllTime,
+    state.pet.hasChosenStarter,
+    state.pet.hatchedAtTotalRows
+  );
   const petVisual = getPetStageVisual(state.pet.species, project.endPetLevel ?? levelInfo.level);
-  const petName = PET_CATALOG.find((p) => p.id === state.pet.species)?.name ?? 'Спутник';
+  const petName = state.pet.hasChosenStarter
+    ? PET_CATALOG.find((p) => p.id === state.pet.species)?.name ?? 'Спутник'
+    : 'Яйцо';
 
   ctx.fillStyle = '#F7F6F3';
   ctx.fillRect(0, 0, canvas.width, canvas.height);

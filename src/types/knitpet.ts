@@ -199,6 +199,9 @@ export interface PetState {
   species: PetSpecies;
   name: string;
   hasChosenStarter: boolean;
+  eggTaps?: number;
+  hatchedAtTotalRows?: number;
+  legendaryUnlocked?: boolean;
   unlockedSpecies: PetSpecies[];
   unlockedFrames: WallFrame[];
   activeFrame: WallFrame;

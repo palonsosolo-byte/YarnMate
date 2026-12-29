@@ -41,6 +41,66 @@ export const PET_STAGE_IMAGES: Record<PetStage, string> = {
   legend: petImage('pixar_stage_legend_1798539398664.jpg'),
 };
 
+/** Индивидуальные Pixar 3D CGI иллюстрации всех 6 стадий сапфирового Дракончика */
+export const DRAGON_STAGE_IMAGES: Record<PetStage, string> = {
+  egg: petImage('dragon_stage_egg_1798554115087.jpg'),
+  baby: petImage('dragon_stage_baby_1798554116227.jpg'),
+  apprentice: petImage('dragon_stage_apprentice_1798554116873.jpg'),
+  experienced: petImage('dragon_stage_experienced_1798554117494.jpg'),
+  master: petImage('dragon_stage_master_1798554117905.jpg'),
+  legend: petImage('dragon_stage_legend_1798554118689.jpg'),
+};
+
+/** Индивидуальные Pixar 3D CGI иллюстрации всех 6 стадий золотисто-каштановой Совы */
+export const OWL_STAGE_IMAGES: Record<PetStage, string> = {
+  egg: petImage('owl_stage_egg_1798554236476.jpg'),
+  baby: petImage('owl_stage_baby_1798554236414.jpg'),
+  apprentice: petImage('owl_stage_apprentice_1798554237486.jpg'),
+  experienced: petImage('owl_stage_experienced_1798554237843.jpg'),
+  master: petImage('owl_stage_master_1798554238174.jpg'),
+  legend: petImage('owl_stage_legend_1798554238201.jpg'),
+};
+
+/** Индивидуальные Pixar 3D CGI иллюстрации всех 6 стадий уютного Кролика */
+export const BUNNY_STAGE_IMAGES: Record<PetStage, string> = {
+  egg: petImage('bunny_stage_egg_1798554339542.jpg'),
+  baby: petImage('bunny_stage_baby_1798554340382.jpg'),
+  apprentice: petImage('bunny_stage_apprentice_1798554340402.jpg'),
+  experienced: petImage('bunny_stage_experienced_1798554341230.jpg'),
+  master: petImage('bunny_stage_master_1798554340998.jpg'),
+  legend: petImage('bunny_stage_legend_1798554341325.jpg'),
+};
+
+/** Индивидуальные Pixar 3D CGI иллюстрации всех 6 стадий добродушного Бегемота */
+export const HIPPO_STAGE_IMAGES: Record<PetStage, string> = {
+  egg: petImage('hippo_stage_egg_1798554502098.jpg'),
+  baby: petImage('hippo_stage_baby_1798554501945.jpg'),
+  apprentice: petImage('hippo_stage_apprentice_1798554501763.jpg'),
+  experienced: petImage('hippo_stage_experienced_1798554501976.jpg'),
+  master: petImage('hippo_stage_master_1798554503691.jpg'),
+  legend: petImage('hippo_stage_legend_1798554504122.jpg'),
+};
+
+/** Индивидуальные Pixar 3D CGI иллюстрации всех 6 стадий шустрого Мышонка */
+export const MOUSE_STAGE_IMAGES: Record<PetStage, string> = {
+  egg: petImage('mouse_stage_egg_1798554518660.jpg'),
+  baby: petImage('mouse_stage_baby_1798554519291.jpg'),
+  apprentice: petImage('mouse_stage_apprentice_1798554519145.jpg'),
+  experienced: petImage('mouse_stage_experienced_1798554520036.jpg'),
+  master: petImage('mouse_stage_master_1798554520170.jpg'),
+  legend: petImage('mouse_stage_legend_1798554520043.jpg'),
+};
+
+/** Индивидуальные Pixar 3D CGI иллюстрации всех 6 стадий Кота-ниндзя */
+export const NINJA_STAGE_IMAGES: Record<PetStage, string> = {
+  egg: petImage('ninja_stage_egg_1798554532850.jpg'),
+  baby: petImage('ninja_stage_baby_1798554534283.jpg'),
+  apprentice: petImage('ninja_stage_apprentice_1798554534848.jpg'),
+  experienced: petImage('ninja_stage_experienced_1798554534836.jpg'),
+  master: petImage('ninja_stage_master_1798554534652.jpg'),
+  legend: petImage('ninja_stage_legend_1798554535454.jpg'),
+};
+
 export interface PetStageMeta {
   stage: PetStage;
   title: string;
@@ -53,15 +113,41 @@ export interface PetStageMeta {
   badgeClass: string;
 }
 
+/** Количество нажатий на яйцо, необходимое для вылупления первого питомца */
+export const EGG_TAPS_REQUIRED = 10;
+
+/** Стартовая тройка питомцев с равным шансом вылупления (по 33%) */
+export const STARTER_PET_SPECIES: PetSpecies[] = ['kitten', 'owl', 'dragon'];
+
+/** Требования для открытия легендарного питомца */
+export const LEGENDARY_PET_REQUIRED_LEVEL = 10;
+export const LEGENDARY_PET_COST = 150;
+
+/** Выбирает случайного стартового питомца из первых трёх с равной вероятностью (1/3) */
+export function pickRandomStarterSpecies(): PetSpecies {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    const limit =
+      Math.floor(0x100000000 / STARTER_PET_SPECIES.length) * STARTER_PET_SPECIES.length;
+    let rand = 0;
+    do {
+      crypto.getRandomValues(buf);
+      rand = buf[0];
+    } while (rand >= limit);
+    return STARTER_PET_SPECIES[rand % STARTER_PET_SPECIES.length];
+  }
+  return STARTER_PET_SPECIES[Math.floor(Math.random() * STARTER_PET_SPECIES.length)];
+}
+
 /** Метаданные оформления и описания для каждой стадии эволюции */
 export const PET_STAGE_META: Record<PetStage, PetStageMeta> = {
   egg: {
     stage: 'egg',
     title: 'Яйцо',
-    levelsLabel: 'Ур. 1',
+    levelsLabel: '10 нажатий',
     minRows: 0,
-    previewLevel: 1,
-    description: 'Тёплое расписное яйцо в вязаном гнезде — внутри уже бьётся искорка будущего мастера.',
+    previewLevel: 0,
+    description: 'Тёплое расписное яйцо в вязаном гнезде — внутри скрывается один из трёх первых спутников.',
     auraHex: '#E8C078',
     ringClass: 'ring-[#D8A85A]/50',
     badgeClass: 'bg-amber-soft text-amber-ink',
@@ -69,10 +155,10 @@ export const PET_STAGE_META: Record<PetStage, PetStageMeta> = {
   baby: {
     stage: 'baby',
     title: 'Детёныш',
-    levelsLabel: 'Ур. 2–3',
-    minRows: 25,
-    previewLevel: 2,
-    description: 'Любопытный малыш только вылупился и с восторгом знакомится с мягкими клубками.',
+    levelsLabel: 'Ур. 1–2',
+    minRows: 0,
+    previewLevel: 1,
+    description: 'Любопытный малыш только вылупился на 1-м уровне и с восторгом знакомится с мягкими клубками.',
     auraHex: '#E8A888',
     ringClass: 'ring-[#D99B78]/45',
     badgeClass: 'bg-[#FBF0EA] text-[#8C5236] dark:bg-[#3A2820] dark:text-[#F0C2AB]',
@@ -80,9 +166,9 @@ export const PET_STAGE_META: Record<PetStage, PetStageMeta> = {
   apprentice: {
     stage: 'apprentice',
     title: 'Подмастерье',
-    levelsLabel: 'Ур. 4–5',
-    minRows: 180,
-    previewLevel: 4,
+    levelsLabel: 'Ур. 3–4',
+    minRows: 80,
+    previewLevel: 3,
     description: 'Первые уверенные петли, уютный шарф и деревянные спицы — вдохновение растёт с каждым рядом.',
     auraHex: '#8FB89E',
     ringClass: 'ring-sage/45',
@@ -91,9 +177,9 @@ export const PET_STAGE_META: Record<PetStage, PetStageMeta> = {
   experienced: {
     stage: 'experienced',
     title: 'Опытный',
-    levelsLabel: 'Ур. 6–7',
-    minRows: 560,
-    previewLevel: 6,
+    levelsLabel: 'Ур. 5–6',
+    minRows: 340,
+    previewLevel: 5,
     description: 'Стильные круглые очки, вязаный кардиган и ровная жаккардовая гладь — настоящий знаток схем.',
     auraHex: '#5C9172',
     ringClass: 'ring-sage/65',
@@ -102,9 +188,9 @@ export const PET_STAGE_META: Record<PetStage, PetStageMeta> = {
   master: {
     stage: 'master',
     title: 'Мастер',
-    levelsLabel: 'Ур. 8–9',
-    minRows: 1200,
-    previewLevel: 8,
+    levelsLabel: 'Ур. 7–9',
+    minRows: 850,
+    previewLevel: 7,
     description: 'Уютная мастерская, сложные косы и благородное мастерство, отточенное сотнями рядов.',
     auraHex: '#B87A2D',
     ringClass: 'ring-amber/65',
@@ -180,6 +266,7 @@ export interface PetCatalogItem {
   description: string;
   starter: boolean;
   cost: number;
+  requiredLevel?: number;
   rarity: Rarity;
   image: string;
   accentHex: string;
@@ -187,6 +274,11 @@ export interface PetCatalogItem {
   stageImages?: Partial<Record<PetStage, string>>;
   /** true, если для каждой из 6 стадий сгенерирована отдельная уникальная сцена */
   hasFullStageArt?: boolean;
+}
+
+/** Проверяет, достигнут ли минимальный уровень питомца для разблокировки спутника */
+export function meetsPetLevelRequirement(pet: PetCatalogItem, currentLevel: number): boolean {
+  return !pet.requiredLevel || currentLevel >= pet.requiredLevel;
 }
 
 /** Создаёт карту стадий: общее Pixar-яйцо + индивидуальный Pixar 3D-образ героя */
@@ -208,7 +300,7 @@ export const PET_CATALOG: PetCatalogItem[] = [
     name: 'Котёнок',
     description: 'Классический уютный компаньон — любит ровную лицевую гладь и тёплые клубки.',
     starter: true,
-    cost: 0,
+    cost: 15,
     rarity: 'common',
     image: petImage('pixar_stage_master_1798539397925.jpg'),
     accentHex: '#C57B4A',
@@ -218,35 +310,38 @@ export const PET_CATALOG: PetCatalogItem[] = [
   {
     id: 'owl',
     name: 'Сова',
-    description: 'Внимательный хранитель схем — идеально подходит для вечернего вязания.',
+    description: 'Внимательный хранитель схем — растёт от пушистого совёнка до лесной легенды с золотыми нитями.',
     starter: true,
-    cost: 0,
+    cost: 15,
     rarity: 'common',
-    image: petImage('pixar_owl_knitter_1798539779917.jpg'),
+    image: OWL_STAGE_IMAGES.master,
     accentHex: '#B87A2D',
-    stageImages: createPixarHeroStages('pixar_owl_knitter_1798539779917.jpg'),
+    stageImages: { ...OWL_STAGE_IMAGES },
+    hasFullStageArt: true,
   },
   {
     id: 'dragon',
     name: 'Дракончик',
-    description: 'Терпеливый мечтатель — с удовольствием вяжет длинные шарфы и сложные косы.',
+    description: 'Сапфировый хранитель звёздной пряжи — растёт от крошки в шарфике до великого мастера.',
     starter: true,
-    cost: 0,
+    cost: 15,
     rarity: 'rare',
-    image: petImage('pixar_dragon_knitter_1798539780395.jpg'),
-    accentHex: '#2D6A56',
-    stageImages: createPixarHeroStages('pixar_dragon_knitter_1798539780395.jpg'),
+    image: DRAGON_STAGE_IMAGES.master,
+    accentHex: '#2B5B9E',
+    stageImages: { ...DRAGON_STAGE_IMAGES },
+    hasFullStageArt: true,
   },
   {
     id: 'bunny',
     name: 'Кролик',
-    description: 'Мягкий и неспешный — обожает мохер, пледы и пушистые шапки.',
+    description: 'Мягкий и неспешный любитель мохера — растёт от пушистого крольчонка до мастера тёплых пледов.',
     starter: false,
     cost: 25,
     rarity: 'rare',
-    image: petImage('pixar_bunny_knitter_1798539780996.jpg'),
+    image: BUNNY_STAGE_IMAGES.master,
     accentHex: '#8C7A6B',
-    stageImages: createPixarHeroStages('pixar_bunny_knitter_1798539780996.jpg'),
+    stageImages: { ...BUNNY_STAGE_IMAGES },
+    hasFullStageArt: true,
   },
   {
     id: 'hippo',
@@ -255,9 +350,10 @@ export const PET_CATALOG: PetCatalogItem[] = [
     starter: false,
     cost: 40,
     rarity: 'epic',
-    image: petImage('pixar_hippo_knitter_1798539781051.jpg'),
+    image: HIPPO_STAGE_IMAGES.master,
     accentHex: '#6E7FBF',
-    stageImages: createPixarHeroStages('pixar_hippo_knitter_1798539781051.jpg'),
+    stageImages: { ...HIPPO_STAGE_IMAGES },
+    hasFullStageArt: true,
   },
   {
     id: 'mouse',
@@ -266,91 +362,104 @@ export const PET_CATALOG: PetCatalogItem[] = [
     starter: false,
     cost: 60,
     rarity: 'epic',
-    image: petImage('pixar_mouse_knitter_1798539781516.jpg'),
+    image: MOUSE_STAGE_IMAGES.master,
     accentHex: '#7D634C',
-    stageImages: createPixarHeroStages('pixar_mouse_knitter_1798539781516.jpg'),
+    stageImages: { ...MOUSE_STAGE_IMAGES },
+    hasFullStageArt: true,
   },
   {
     id: 'ninja_cat',
     name: 'Кот-ниндзя',
     description: 'Решительный мастер спиц — ловит каждую убежавшую петлю быстрее тени.',
     starter: false,
-    cost: 0,
+    cost: LEGENDARY_PET_COST,
+    requiredLevel: LEGENDARY_PET_REQUIRED_LEVEL,
     rarity: 'legendary',
-    image: petImage('pixar_ninja_cat_knitter_1798539781779.jpg'),
+    image: NINJA_STAGE_IMAGES.master,
     accentHex: '#2C4D75',
-    stageImages: createPixarHeroStages('pixar_ninja_cat_knitter_1798539781779.jpg'),
+    stageImages: { ...NINJA_STAGE_IMAGES },
+    hasFullStageArt: true,
   },
 ];
+
+export const EGG_LEVEL_META = {
+  level: 0,
+  title: 'Яйцо',
+  minRows: 0,
+  stage: 'egg' as PetStage,
+  isTier2: false,
+  description:
+    'Нажмите на яйцо 10 раз, чтобы вылупился ваш случайный первый питомец (Котёнок, Сова или Дракончик — шанс по 33%) и получил 1-й уровень!',
+} as const;
 
 export const PET_LEVELS = [
   {
     level: 1,
-    title: 'Яйцо',
+    title: 'Детёныш',
     minRows: 0,
-    stage: 'egg' as PetStage,
+    stage: 'baby' as PetStage,
     isTier2: false,
-    description: 'Тёплое расписное яйцо в вязаном гнезде. Свяжите 25 рядов, чтобы питомец вылупился!',
+    description: 'Малыш только вылупился на 1-м уровне и впервые потянулся лапками к клубку пряжи.',
   },
   {
     level: 2,
-    title: 'Детёныш',
-    minRows: 25,
-    stage: 'baby' as PetStage,
-    isTier2: false,
-    description: 'Малыш только выбрался из скорлупы и впервые потянулся лапками к клубку пряжи.',
-  },
-  {
-    level: 3,
     title: 'Детёныш II',
-    minRows: 80,
+    minRows: 25,
     stage: 'baby' as PetStage,
     isTier2: true,
     description: 'Окрепший малыш уже уверенно катает клубок и радует вас сиянием первых побед.',
   },
   {
-    level: 4,
+    level: 3,
     title: 'Подмастерье',
-    minRows: 180,
+    minRows: 80,
     stage: 'apprentice' as PetStage,
     isTier2: false,
     description: 'Первые деревянные спицы и тёплый шарфик — путь к большому мастерству открыт.',
   },
   {
-    level: 5,
+    level: 4,
     title: 'Подмастерье II',
-    minRows: 340,
+    minRows: 180,
     stage: 'apprentice' as PetStage,
     isTier2: true,
     description: 'Петли ложатся ровнее, а в копилке уже десятки уютных узоров и техник.',
   },
   {
-    level: 6,
+    level: 5,
     title: 'Опытный',
-    minRows: 560,
+    minRows: 340,
     stage: 'experienced' as PetStage,
     isTier2: false,
     description: 'Круглые очки и вязаный кардиган — ваш спутник легко читает даже сложные схемы.',
   },
   {
-    level: 7,
+    level: 6,
     title: 'Опытный II',
-    minRows: 850,
+    minRows: 560,
     stage: 'experienced' as PetStage,
     isTier2: true,
     description: 'Безупречное чувство ритма и плотности полотна — мастерская светится уютом.',
   },
   {
-    level: 8,
+    level: 7,
     title: 'Мастер',
-    minRows: 1200,
+    minRows: 850,
     stage: 'master' as PetStage,
     isTier2: false,
     description: 'Настоящий хранитель ремесла, которому подвластны любые косы, араны и пледы.',
   },
   {
-    level: 9,
+    level: 8,
     title: 'Мастер II',
+    minRows: 1200,
+    stage: 'master' as PetStage,
+    isTier2: true,
+    description: 'Сложные узоры даются легко, а спицы словно поют в такт каждому ряду.',
+  },
+  {
+    level: 9,
+    title: 'Хранитель пряжи',
     minRows: 1700,
     stage: 'master' as PetStage,
     isTier2: true,
@@ -366,17 +475,39 @@ export const PET_LEVELS = [
   },
 ] as const;
 
-/** Определяет текущий уровень, прогресс и стадию эволюции питомца по общему числу рядов */
-export function getPetLevelInfo(totalRows: number) {
+/** Определяет текущий уровень, прогресс и стадию эволюции питомца по рядам после вылупления */
+export function getPetLevelInfo(
+  totalRows: number,
+  isHatched = true,
+  hatchedAtTotalRows = 0
+) {
+  if (!isHatched) {
+    return {
+      level: 0,
+      title: EGG_LEVEL_META.title,
+      stage: EGG_LEVEL_META.stage,
+      isTier2: false,
+      description: EGG_LEVEL_META.description,
+      minRows: 0,
+      nextMinRows: 0,
+      nextTitle: PET_LEVELS[0].title,
+      rowsRemaining: 0,
+      effectiveRows: 0,
+      progress: 0,
+      isMax: false,
+    };
+  }
+
+  const effectiveRows = Math.max(0, totalRows - Math.max(0, hatchedAtTotalRows));
   let currentIndex = 0;
   for (let i = 0; i < PET_LEVELS.length; i++) {
-    if (totalRows >= PET_LEVELS[i].minRows) {
+    if (effectiveRows >= PET_LEVELS[i].minRows) {
       currentIndex = i;
     }
   }
   const current = PET_LEVELS[currentIndex];
   const next = PET_LEVELS[currentIndex + 1] ?? null;
-  const rowsInLevel = totalRows - current.minRows;
+  const rowsInLevel = effectiveRows - current.minRows;
   const rowsNeededForNext = next ? next.minRows - current.minRows : 0;
   const progress = next
     ? Math.min(100, Math.max(0, (rowsInLevel / rowsNeededForNext) * 100))
@@ -391,7 +522,8 @@ export function getPetLevelInfo(totalRows: number) {
     minRows: current.minRows,
     nextMinRows: next?.minRows ?? null,
     nextTitle: next?.title ?? null,
-    rowsRemaining: next ? Math.max(0, next.minRows - totalRows) : 0,
+    rowsRemaining: next ? Math.max(0, next.minRows - effectiveRows) : 0,
+    effectiveRows,
     progress,
     isMax: !next,
   };
@@ -404,17 +536,25 @@ export function getPetStageVisual(
   stageOverride?: PetStage
 ) {
   const pet = PET_CATALOG.find((p) => p.id === species) ?? PET_CATALOG[0];
-  const clampedLevel = Math.min(10, Math.max(1, Math.round(level)));
+  const isUnhatchedLevel = !stageOverride && level <= 0;
+  const clampedLevel = isUnhatchedLevel ? 0 : Math.min(10, Math.max(1, Math.round(level)));
   const levelMeta = stageOverride
-    ? PET_LEVELS.find((l) => l.stage === stageOverride) ?? PET_LEVELS[0]
-    : PET_LEVELS[clampedLevel - 1] ?? PET_LEVELS[0];
+    ? stageOverride === 'egg'
+      ? EGG_LEVEL_META
+      : PET_LEVELS.find((l) => l.stage === stageOverride) ?? PET_LEVELS[0]
+    : isUnhatchedLevel
+      ? EGG_LEVEL_META
+      : PET_LEVELS[clampedLevel - 1] ?? PET_LEVELS[0];
 
   const stage = stageOverride ?? levelMeta.stage;
   const stageMeta = PET_STAGE_META[stage];
   const stageImg = pet.stageImages?.[stage];
-  const image = stageImg ?? pet.image;
-  const isPixarFullFrame = Boolean(stageImg);
-  const isSpeciesEggTint = stage === 'egg' && species !== 'kitten';
+  const image = isUnhatchedLevel
+    ? PET_STAGE_IMAGES.egg
+    : stageImg ?? (stage === 'egg' ? PET_STAGE_IMAGES.egg : pet.image);
+  const isPixarFullFrame = stage === 'egg' || Boolean(stageImg);
+  const isSpeciesEggTint =
+    stage === 'egg' && !isUnhatchedLevel && !pet.hasFullStageArt;
 
   return {
     pet,

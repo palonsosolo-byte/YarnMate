@@ -16,6 +16,12 @@ interface PetPortraitProps {
   bare?: boolean;
   /** Счётчик для запуска радостного прыжка и искр при +1 ряде */
   reactKey?: number;
+  /** Число нажатий на яйцо (0..10) для отображения трещинок */
+  eggTaps?: number;
+  /** Обработчик нажатия на яйцо (если яйцо ещё не вылупилось) */
+  onEggTap?: () => void;
+  /** Показывает анимацию торжественного появления сразу после вылупления */
+  justHatched?: boolean;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 }
@@ -47,11 +53,15 @@ export function PetPortrait({
   interactive = false,
   bare = false,
   reactKey,
+  eggTaps = 0,
+  onEggTap,
+  justHatched = false,
   size = 'md',
   className = '',
 }: PetPortraitProps) {
   const [imgError, setImgError] = useState(false);
   const [joyBurst, setJoyBurst] = useState(0);
+  const [eggWobbleKey, setEggWobbleKey] = useState(0);
   const prevReactKeyRef = useRef<number | undefined>(reactKey);
   const burstTimeoutRef = useRef<number | null>(null);
 
@@ -61,6 +71,8 @@ export function PetPortrait({
   const usePixarFullFrame = visual.isPixarFullFrame;
   const displayImage = visual.image;
   const isEggStage = stage === 'egg';
+  const isEggTappable = isEggStage && typeof onEggTap === 'function';
+  const isClickable = interactive || isEggTappable;
 
   // Сбрасываем ошибку загрузки при смене картинки
   useEffect(() => {
@@ -75,6 +87,18 @@ export function PetPortrait({
     burstTimeoutRef.current = window.setTimeout(() => {
       setJoyBurst(0);
     }, 1150);
+  };
+
+  const handleInteraction = () => {
+    if (isEggTappable && onEggTap) {
+      setEggWobbleKey((k) => k + 1);
+      triggerJoy();
+      onEggTap();
+      return;
+    }
+    if (interactive) {
+      triggerJoy();
+    }
   };
 
   useEffect(() => {
@@ -126,23 +150,29 @@ export function PetPortrait({
 
   return (
     <div
-      role={interactive ? 'button' : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      aria-label={interactive ? `Погладить питомца: ${pet.name}` : undefined}
-      onClick={interactive ? triggerJoy : undefined}
+      role={isClickable ? 'button' : undefined}
+      tabIndex={isClickable ? 0 : undefined}
+      aria-label={
+        isEggTappable
+          ? `Нажать на яйцо для вылупления (${eggTaps} из 10)`
+          : interactive
+            ? `Погладить питомца: ${pet.name}`
+            : undefined
+      }
+      onClick={isClickable ? handleInteraction : undefined}
       onKeyDown={
-        interactive
+        isClickable
           ? (e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                triggerJoy();
+                handleInteraction();
               }
             }
           : undefined
       }
       className={`group relative flex items-center justify-center select-none transition-transform duration-200 ${frameClass} ${
-        interactive
-          ? 'cursor-pointer hover:scale-[1.018] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-sage/60'
+        isClickable
+          ? 'cursor-pointer hover:scale-[1.018] active:scale-[0.96] focus:outline-none focus-visible:ring-2 focus-visible:ring-sage/60'
           : ''
       } ${SIZE_CLASSES[size]} ${className}`}
     >
@@ -165,11 +195,25 @@ export function PetPortrait({
         />
       )}
 
-      {/* Обёртка для радостного подпрыгивания (отделена от фонового покачивания) */}
+      {/* Обёртка для радостного подпрыгивания / покачивания яйца */}
       <div
-        key={joyBurst > 0 ? `joy-${joyBurst}` : 'steady'}
+        key={
+          isEggStage && eggWobbleKey > 0
+            ? `wobble-${eggWobbleKey}`
+            : justHatched
+              ? 'hatched-pop'
+              : joyBurst > 0
+                ? `joy-${joyBurst}`
+                : 'steady'
+        }
         className={`relative w-full h-full flex items-center justify-center ${
-          joyBurst > 0 ? 'animate-pet-joy' : ''
+          isEggStage && eggWobbleKey > 0
+            ? 'animate-egg-wobble'
+            : justHatched
+              ? 'animate-egg-hatch-pop'
+              : joyBurst > 0
+                ? 'animate-pet-joy'
+                : ''
         }`}
       >
         {isTurtle ? (
@@ -229,7 +273,7 @@ export function PetPortrait({
               }`}
             />
 
-            {/* Деликатный цветовой отблеск вида для стадии «Яйцо» у других питомцев */}
+            {/* Деликатный цветовой отблеск вида для стадии «Яйцо» */}
             {visual.isSpeciesEggTint && (
               <div
                 aria-hidden="true"
@@ -238,6 +282,78 @@ export function PetPortrait({
                   background: `radial-gradient(circle at 50% 42%, ${pet.accentHex} 0%, transparent 72%)`,
                 }}
               />
+            )}
+
+            {/* Нарастающее тёплое свечение и трещинки при нажатии на яйцо (0..10 тапов) */}
+            {isEggStage && eggTaps > 0 && (
+              <>
+                {eggTaps >= 8 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 45%, rgba(252, 211, 77, 0.36) 0%, rgba(251, 191, 36, 0.14) 44%, transparent 72%)',
+                    }}
+                  />
+                )}
+                <svg
+                  viewBox="0 0 100 100"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 w-full h-full drop-shadow-[0_1px_2px_rgba(35,24,14,0.45)]"
+                >
+                  {eggTaps >= 2 && (
+                    <path
+                      d="M42 29 L46 36 L41 41 L45 46"
+                      fill="none"
+                      stroke="#3D2B1F"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  {eggTaps >= 4 && (
+                    <path
+                      d="M57 34 L51 42 L56 48 L48 55 L52 60"
+                      fill="none"
+                      stroke="#3D2B1F"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  {eggTaps >= 6 && (
+                    <path
+                      d="M36 47 L43 51 L41 58 L48 63"
+                      fill="none"
+                      stroke="#3D2B1F"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                  {eggTaps >= 8 && (
+                    <>
+                      <path
+                        d="M45 46 L51 42 M48 55 L59 57 L64 52"
+                        fill="none"
+                        stroke="#FDE68A"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                      <path
+                        d="M48 25 L50 32 L46 36"
+                        fill="none"
+                        stroke="#FEF08A"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </>
+                  )}
+                </svg>
+              </>
             )}
 
             {/* Кинематографичный свет стадий для Pixar-портретов без отдельных 6 сцен */}

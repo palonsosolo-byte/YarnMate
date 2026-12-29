@@ -66,7 +66,15 @@ function sanitizeAppStateForCloud(state: AppState): Record<string, unknown> {
     activePatternId: state.activePatternId ? state.activePatternId.slice(0, 128) : null,
     projects: safeProjects,
     sessions: safeSessions,
-    pet: state.pet,
+    pet: {
+      ...state.pet,
+      hasChosenStarter: Boolean(state.pet.hasChosenStarter),
+      eggTaps: Math.max(0, Math.min(10, Math.round(Number(state.pet.eggTaps ?? 0) || 0))),
+      legendaryUnlocked: Boolean(state.pet.legendaryUnlocked),
+      ...(typeof state.pet.hatchedAtTotalRows === 'number' && Number.isFinite(state.pet.hatchedAtTotalRows)
+        ? { hatchedAtTotalRows: Math.max(0, Math.round(state.pet.hatchedAtTotalRows)) }
+        : {}),
+    },
     yarnCoins: Math.max(0, Math.min(10000000, Math.round(state.yarnCoins || 0))),
     totalRowsAllTime: Math.max(0, Math.round(state.totalRowsAllTime || 0)),
     totalSecondsAllTime: Math.max(0, Number(state.totalSecondsAllTime || 0)),

@@ -13,7 +13,12 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
-import { getPetLevelInfo, PET_CATALOG, PROJECT_TYPES } from '../data/catalog';
+import {
+  EGG_TAPS_REQUIRED,
+  getPetLevelInfo,
+  PET_CATALOG,
+  PROJECT_TYPES,
+} from '../data/catalog';
 import { isPetDrowsy } from '../storage/storage';
 import { AppState, CounterKind, LinkedCycleRule, Project, ProjectStatus } from '../types/knitpet';
 import { PetPortrait } from './PetPortrait';
@@ -350,7 +355,13 @@ export function CounterView({
     );
   }
 
-  const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
+  const isHatched = state.pet.hasChosenStarter;
+  const eggTaps = Math.max(0, Math.min(EGG_TAPS_REQUIRED, state.pet.eggTaps ?? 0));
+  const levelInfo = getPetLevelInfo(
+    state.totalRowsAllTime,
+    isHatched,
+    state.pet.hatchedAtTotalRows
+  );
   const drowsy = isPetDrowsy(state.pet.lastKnitAt);
   const petMeta = PET_CATALOG.find((p) => p.id === state.pet.species) ?? PET_CATALOG[0];
   const rowProgress =
@@ -781,9 +792,13 @@ export function CounterView({
         <div className="rounded-2xl border border-hairline bg-surface p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="font-display text-xl font-semibold text-ink">{state.pet.name}</h3>
+              <h3 className="font-display text-xl font-semibold text-ink">
+                {isHatched ? state.pet.name : 'Загадочное яйцо'}
+              </h3>
               <p className="text-xs text-ink-muted mt-0.5">
-                {petMeta.name} · Уровень {levelInfo.level} · {levelInfo.title}
+                {isHatched
+                  ? `${petMeta.name} · Уровень ${levelInfo.level} · ${levelInfo.title}`
+                  : `Яйцо · Нажатий: ${eggTaps} / ${EGG_TAPS_REQUIRED}`}
               </p>
             </div>
             <button
@@ -791,7 +806,7 @@ export function CounterView({
               onClick={onOpenPetTab}
               className="text-xs font-medium text-sage hover:underline whitespace-nowrap shrink-0 cursor-pointer"
             >
-              К питомцу
+              {isHatched ? 'К питомцу' : 'Вылупить'}
             </button>
           </div>
 
@@ -799,40 +814,51 @@ export function CounterView({
             <PetPortrait
               species={state.pet.species}
               level={levelInfo.level}
+              eggTaps={eggTaps}
               isKnitting={state.timer.isRunning}
-              isDrowsy={drowsy}
-              isTurtle={state.timer.turtleMode}
-              interactive
+              isDrowsy={isHatched && drowsy}
+              isTurtle={isHatched && state.timer.turtleMode}
+              interactive={isHatched}
               reactKey={state.totalRowsAllTime}
               size="lg"
               className="w-full max-w-[230px] aspect-square"
             />
             <p className="mt-3 text-center text-xs text-ink-muted leading-relaxed">
-              {state.timer.turtleMode
-                ? 'Вы пропустили 3 разминки — питомец в шутку надел панцирь черепашки.'
-                : drowsy
-                  ? 'Питомец тихо дремлет. Свяжите один ряд, и он радостно проснётся.'
-                  : state.timer.isRunning
-                    ? 'Вяжет вместе с вами — каждый ряд приближает новый уровень.'
-                    : 'Готов составить компанию. Нажмите «Старт», чтобы вязать вместе.'}
+              {!isHatched
+                ? 'Нажмите на яйцо во вкладке «Питомец» или на «Главной», чтобы вылупился первый спутник.'
+                : state.timer.turtleMode
+                  ? 'Вы пропустили 3 разминки — питомец в шутку надел панцирь черепашки.'
+                  : drowsy
+                    ? 'Питомец тихо дремлет. Свяжите один ряд, и он радостно проснётся.'
+                    : state.timer.isRunning
+                      ? 'Вяжет вместе с вами — каждый ряд приближает новый уровень.'
+                      : 'Готов составить компанию. Нажмите «Старт», чтобы вязать вместе.'}
             </p>
           </div>
 
           <div className="mt-4 pt-4 border-t border-hairline">
             <div className="flex items-center justify-between text-xs mb-1.5">
               <span className="text-ink-muted">
-                {levelInfo.isMax
-                  ? 'Максимальный уровень легенды'
-                  : `До «${levelInfo.nextTitle}»`}
+                {!isHatched
+                  ? 'До вылупления (1-й уровень)'
+                  : levelInfo.isMax
+                    ? 'Максимальный уровень легенды'
+                    : `До «${levelInfo.nextTitle}»`}
               </span>
               <span className="font-mono font-medium text-ink tabular-nums">
-                {levelInfo.isMax ? `${state.totalRowsAllTime} р.` : `${levelInfo.rowsRemaining} р.`}
+                {!isHatched
+                  ? `${EGG_TAPS_REQUIRED - eggTaps} тап.`
+                  : levelInfo.isMax
+                    ? `${state.totalRowsAllTime} р.`
+                    : `${levelInfo.rowsRemaining} р.`}
               </span>
             </div>
             <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
               <div
                 className="h-full bg-sage transition-all duration-500"
-                style={{ width: `${levelInfo.progress}%` }}
+                style={{
+                  width: `${!isHatched ? (eggTaps / EGG_TAPS_REQUIRED) * 100 : levelInfo.progress}%`,
+                }}
               />
             </div>
             <div className="mt-3 flex items-center justify-between text-xs">

@@ -50,10 +50,16 @@ function ProjectPrintPassport({ project, state }: { project: Project; state: App
   const linkedYarn = project.stashItemId
     ? state.yarnStash.find((y) => y.id === project.stashItemId)
     : undefined;
-  const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
+  const levelInfo = getPetLevelInfo(
+    state.totalRowsAllTime,
+    state.pet.hasChosenStarter,
+    state.pet.hatchedAtTotalRows
+  );
   const petLevelForVisual = project.endPetLevel ?? levelInfo.level;
   const petVisual = getPetStageVisual(state.pet.species, petLevelForVisual);
-  const petSpecies = PET_CATALOG.find((p) => p.id === state.pet.species)?.name ?? 'Спутник';
+  const petSpecies = state.pet.hasChosenStarter
+    ? PET_CATALOG.find((p) => p.id === state.pet.species)?.name ?? 'Спутник'
+    : 'Яйцо';
   const statusLabel =
     project.status === 'done'
       ? 'Готово'

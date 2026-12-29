@@ -10,9 +10,22 @@ import {
   Settings,
   Sparkles,
 } from 'lucide-react';
-import { getPetLevelInfo, PET_CATALOG, PROJECT_TYPES, QUEST_DIFFICULTY_META } from '../data/catalog';
+import {
+  EGG_TAPS_REQUIRED,
+  getPetLevelInfo,
+  PET_CATALOG,
+  PROJECT_TYPES,
+  QUEST_DIFFICULTY_META,
+} from '../data/catalog';
 import { isPetDrowsy } from '../storage/storage';
-import { AppState, Project, QuestRecord, QuestSlotsState, TabId } from '../types/knitpet';
+import {
+  AppState,
+  PetSpecies,
+  Project,
+  QuestRecord,
+  QuestSlotsState,
+  TabId,
+} from '../types/knitpet';
 import { PetPortrait } from '../components/PetPortrait';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
@@ -20,27 +33,39 @@ interface HomeViewProps {
   state: AppState;
   quests: QuestSlotsState;
   activeProject: Project | null;
+  justHatchedSpecies?: PetSpecies | null;
   onNavigate: (tab: TabId) => void;
   onQuickAddRow: () => void;
   onCreateProject: () => void;
   onClaimQuest: (slotKey: keyof QuestSlotsState) => void;
+  onTapEgg: () => void;
+  onDismissHatchBanner?: () => void;
 }
 
 /**
  * Главная страница приложения в стиле Material Design 3.
  * Показывает сводку по текущему проекту с быстрым добавлением ряда,
- * состояние питомца, активные задания и быстрый переход ко всем разделам.
+ * интерактивное яйцо или состояние питомца, активные задания и быстрый переход ко всем разделам.
  */
 export function HomeView({
   state,
   quests,
   activeProject,
+  justHatchedSpecies = null,
   onNavigate,
   onQuickAddRow,
   onCreateProject,
   onClaimQuest,
+  onTapEgg,
+  onDismissHatchBanner,
 }: HomeViewProps) {
-  const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
+  const isHatched = state.pet.hasChosenStarter;
+  const eggTaps = Math.max(0, Math.min(EGG_TAPS_REQUIRED, state.pet.eggTaps ?? 0));
+  const levelInfo = getPetLevelInfo(
+    state.totalRowsAllTime,
+    isHatched,
+    state.pet.hatchedAtTotalRows
+  );
   const drowsy = isPetDrowsy(state.pet.lastKnitAt);
   const petMeta = PET_CATALOG.find((p) => p.id === state.pet.species) ?? PET_CATALOG[0];
 
@@ -217,54 +242,116 @@ export function HomeView({
           )}
         </div>
 
-        {/* Карточка питомца-компаньона */}
-        <button
-          type="button"
-          onClick={() => onNavigate('pet')}
-          className="lg:col-span-5 text-left rounded-[28px] bg-md-container-low border border-md-outline-variant/60 p-6 flex items-center gap-5 hover:bg-md-container transition-colors cursor-pointer"
-        >
-          <div className="w-28 sm:w-32 aspect-square shrink-0">
-            <PetPortrait
-              species={state.pet.species}
-              level={levelInfo.level}
-              isKnitting={state.timer.isRunning}
-              isDrowsy={drowsy}
-              isTurtle={state.timer.turtleMode}
-              reactKey={state.totalRowsAllTime}
-              bare
-              size="md"
-              className="!w-full !h-full"
-            />
-          </div>
-
-          <div className="min-w-0 flex-1 space-y-2">
-            <div>
-              <h2 className="font-display text-2xl font-semibold text-ink truncate">
-                {state.pet.name}
-              </h2>
-              <p className="text-xs text-ink-muted">
-                {petMeta.name} · Уровень {levelInfo.level}
-              </p>
-            </div>
-
-            <div className="h-2 rounded-full bg-md-container-highest overflow-hidden">
-              <div
-                className="h-full rounded-full bg-sage transition-all duration-300"
-                style={{ width: `${levelInfo.progress}%` }}
+        {/* Карточка яйца или вылупившегося питомца-компаньона */}
+        {!isHatched ? (
+          <div className="lg:col-span-5 rounded-[28px] bg-md-container-low border border-amber/40 p-6 flex items-center gap-5">
+            <div className="w-28 sm:w-32 aspect-square shrink-0">
+              <PetPortrait
+                species={state.pet.species}
+                level={0}
+                eggTaps={eggTaps}
+                onEggTap={onTapEgg}
+                bare
+                size="md"
+                className="!w-full !h-full"
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
-              <span>{state.totalRowsAllTime} всего рядов</span>
-              <span className="font-semibold text-amber">{state.yarnCoins} кл.</span>
+            <div className="min-w-0 flex-1 space-y-2.5">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-ink">
+                  Загадочное яйцо
+                </h2>
+                <p className="text-xs text-ink-muted tabular-nums">
+                  Нажмите на яйцо: {eggTaps} / {EGG_TAPS_REQUIRED}
+                </p>
+              </div>
+
+              <div className="h-2 rounded-full bg-md-container-highest overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-amber transition-all duration-200"
+                  style={{ width: `${(eggTaps / EGG_TAPS_REQUIRED) * 100}%` }}
+                />
+              </div>
+
+              <p className="text-xs text-ink-muted leading-relaxed">
+                Случайный первый спутник (Котёнок, Сова или Дракончик — по 33%) и 1-й уровень!
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <button
+                  type="button"
+                  onClick={onTapEgg}
+                  className="min-h-[40px] px-4 py-1.5 rounded-full bg-sage text-white text-xs font-semibold hover:bg-sage-hover active:scale-[0.97] transition-all cursor-pointer whitespace-nowrap"
+                >
+                  Постучать ({EGG_TAPS_REQUIRED - eggTaps})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('pet')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-sage hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  В комнату
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              onDismissHatchBanner?.();
+              onNavigate('pet');
+            }}
+            className="lg:col-span-5 text-left rounded-[28px] bg-md-container-low border border-md-outline-variant/60 p-6 flex items-center gap-5 hover:bg-md-container transition-colors cursor-pointer"
+          >
+            <div className="w-28 sm:w-32 aspect-square shrink-0">
+              <PetPortrait
+                species={state.pet.species}
+                level={levelInfo.level}
+                isKnitting={state.timer.isRunning}
+                isDrowsy={drowsy}
+                isTurtle={state.timer.turtleMode}
+                justHatched={justHatchedSpecies === state.pet.species}
+                reactKey={state.totalRowsAllTime}
+                bare
+                size="md"
+                className="!w-full !h-full"
+              />
             </div>
 
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-sage">
-              Комната и мини-игра
-              <ArrowRight className="w-3.5 h-3.5" />
-            </span>
-          </div>
-        </button>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-ink truncate">
+                  {state.pet.name}
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  {justHatchedSpecies === state.pet.species
+                    ? `Вылупился ${petMeta.name} · Уровень ${levelInfo.level} (${levelInfo.title})`
+                    : `${petMeta.name} · Уровень ${levelInfo.level} (${levelInfo.title})`}
+                </p>
+              </div>
+
+              <div className="h-2 rounded-full bg-md-container-highest overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-sage transition-all duration-300"
+                  style={{ width: `${levelInfo.progress}%` }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted tabular-nums">
+                <span>{state.totalRowsAllTime} всего рядов</span>
+                <span className="font-semibold text-amber">{state.yarnCoins} кл.</span>
+              </div>
+
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-sage">
+                Комната и мини-игра
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+          </button>
+        )}
       </section>
 
       {/* Трёхуровневая сводка заданий */}
