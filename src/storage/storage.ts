@@ -4,7 +4,6 @@ import {
   ChartCell,
   CustomChart,
   DailyChallengeRecord,
-  RoomState,
   YarnStashItem,
 } from '../types/knitpet';
 
@@ -48,27 +47,6 @@ export function getDaysSince(epochMs: number): number {
 
 export function isPetDrowsy(lastKnitAt: number): boolean {
   return getDaysSince(lastKnitAt) > 3;
-}
-
-export function createDefaultRoomState(): RoomState {
-  return {
-    wallPreset: 'cream',
-    floorPreset: 'oak',
-    lighting: 'day',
-    petX: 48,
-    petY: 73,
-    items: [
-      { id: 'furn-win-1', kind: 'window', x: 50, y: 29, scale: 1.15, flipX: false, color: '#FFFFFF', zIndex: 1 },
-      { id: 'furn-art-1', kind: 'wall_art', x: 19, y: 31, scale: 0.95, flipX: false, color: '#2D6A56', zIndex: 2 },
-      { id: 'furn-rug-1', kind: 'rug', x: 50, y: 81, scale: 1.35, flipX: false, color: '#BFD4C8', zIndex: 3 },
-      { id: 'furn-shelf-1', kind: 'bookshelf', x: 84, y: 45, scale: 1.0, flipX: false, color: '#A67C58', zIndex: 4 },
-      { id: 'furn-lamp-1', kind: 'floor_lamp', x: 14, y: 58, scale: 1.08, flipX: false, color: '#E8CFA2', zIndex: 5 },
-      { id: 'furn-chair-1', kind: 'armchair', x: 30, y: 69, scale: 1.04, flipX: false, color: '#7EA894', zIndex: 6 },
-      { id: 'furn-table-1', kind: 'coffee_table', x: 70, y: 72, scale: 0.92, flipX: false, color: '#B58963', zIndex: 7 },
-      { id: 'furn-basket-1', kind: 'yarn_basket', x: 64, y: 83, scale: 0.88, flipX: false, color: '#C79A66', zIndex: 8 },
-      { id: 'furn-plant-1', kind: 'plant', x: 89, y: 76, scale: 1.02, flipX: false, color: '#5C9172', zIndex: 9 },
-    ],
-  };
 }
 
 export function createSampleYarnStash(): YarnStashItem[] {
@@ -372,15 +350,10 @@ export function createInitialState(): AppState {
       name: 'Тёплая Лапка',
       hasChosenStarter: false,
       unlockedSpecies: ['kitten', 'owl', 'dragon', 'ninja_cat'],
-      unlockedAccessories: ['bow'],
-      equippedAccessories: [],
-      unlockedCostumes: ['none', 'knit_sweater', 'raincoat'],
-      equippedCostume: 'none',
-      unlockedFrames: ['classic', 'botanical'],
-      activeFrame: 'botanical',
+      unlockedFrames: ['classic', 'botanical', 'pixar_yarn'],
+      activeFrame: 'pixar_yarn',
       lastKnitAt: d1.getTime(),
     },
-    room: createDefaultRoomState(),
     yarnGame: {
       date: todayKey,
       bonusCoinsToday: 0,
@@ -427,15 +400,10 @@ export function createResetState(): AppState {
       name: 'Тёплая Лапка',
       hasChosenStarter: false,
       unlockedSpecies: ['kitten'],
-      unlockedAccessories: [],
-      equippedAccessories: [],
-      unlockedCostumes: ['none'],
-      equippedCostume: 'none',
-      unlockedFrames: ['classic'],
-      activeFrame: 'classic',
+      unlockedFrames: ['classic', 'pixar_yarn'],
+      activeFrame: 'pixar_yarn',
       lastKnitAt: 0,
     },
-    room: createDefaultRoomState(),
     yarnGame: {
       date: today,
       bonusCoinsToday: 0,
@@ -488,17 +456,9 @@ export function loadState(): AppState {
     const mergedPet = { ...fallback.pet, ...(parsed.pet ?? {}) };
     const unlockedSet = new Set(mergedPet.unlockedSpecies);
     unlockedSet.add('ninja_cat');
-    const unlockedAccSet = new Set(mergedPet.unlockedAccessories ?? []);
-    unlockedAccSet.add('bow');
-    const unlockedCostumesSet = new Set(mergedPet.unlockedCostumes ?? []);
-    unlockedCostumesSet.add('none');
-    unlockedCostumesSet.add('knit_sweater');
-    unlockedCostumesSet.add('raincoat');
-
-    const room: RoomState =
-      parsed.room && Array.isArray(parsed.room.items)
-        ? { ...createDefaultRoomState(), ...parsed.room }
-        : createDefaultRoomState();
+    const unlockedFramesSet = new Set(mergedPet.unlockedFrames ?? []);
+    unlockedFramesSet.add('classic');
+    unlockedFramesSet.add('pixar_yarn');
 
     const yarnGame =
       parsed.yarnGame && typeof parsed.yarnGame.bestScore === 'number'
@@ -518,11 +478,8 @@ export function loadState(): AppState {
       pet: {
         ...mergedPet,
         unlockedSpecies: Array.from(unlockedSet),
-        unlockedAccessories: Array.from(unlockedAccSet),
-        unlockedCostumes: Array.from(unlockedCostumesSet),
-        equippedCostume: mergedPet.equippedCostume ?? 'none',
+        unlockedFrames: Array.from(unlockedFramesSet),
       },
-      room,
       yarnGame,
       timer: { ...fallback.timer, ...(parsed.timer ?? {}) },
       customCharts:

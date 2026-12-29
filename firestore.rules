@@ -1,0 +1,219 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isBoundedMapList(val, maxSize) {
+      return val is list
+        && val.size() <= maxSize
+        && (val.size() == 0 || val[0] is map);
+    }
+
+    function isValidAppData(appData) {
+      return appData is map
+        && appData.keys().hasAll([
+          'version',
+          'projects',
+          'sessions',
+          'pet',
+          'yarnCoins',
+          'totalRowsAllTime',
+          'totalSecondsAllTime',
+          'dailyRowsMap',
+          'dailyMinutesMap',
+          'rowsAwardedCoinRemainder',
+          'secondsAwardedCoinRemainder',
+          'timer',
+          'dailyChallenge',
+          'pdfMetas',
+          'customCharts',
+          'yarnStash',
+          'hapticsEnabled',
+          'notificationsEnabled',
+          'theme'
+        ])
+        && appData.keys().hasOnly([
+          'version',
+          'activeProjectId',
+          'projects',
+          'sessions',
+          'pet',
+          'yarnGame',
+          'yarnCoins',
+          'totalRowsAllTime',
+          'totalSecondsAllTime',
+          'dailyRowsMap',
+          'dailyMinutesMap',
+          'rowsAwardedCoinRemainder',
+          'secondsAwardedCoinRemainder',
+          'timer',
+          'dailyChallenge',
+          'pdfMetas',
+          'customCharts',
+          'yarnStash',
+          'activePatternId',
+          'hapticsEnabled',
+          'notificationsEnabled',
+          'theme'
+        ])
+        && appData.version is int
+        && appData.version >= 1
+        && appData.version <= 100
+        && (!('activeProjectId' in appData) || appData.activeProjectId == null || (appData.activeProjectId is string && appData.activeProjectId.size() <= 128))
+        && (!('activePatternId' in appData) || appData.activePatternId == null || (appData.activePatternId is string && appData.activePatternId.size() <= 128))
+        && isBoundedMapList(appData.projects, 150)
+        && isBoundedMapList(appData.sessions, 1000)
+        && isBoundedMapList(appData.pdfMetas, 150)
+        && isBoundedMapList(appData.customCharts, 80)
+        && isBoundedMapList(appData.yarnStash, 300)
+        && appData.pet is map
+        && (!('yarnGame' in appData) || appData.yarnGame is map)
+        && appData.timer is map
+        && appData.dailyChallenge is map
+        && appData.dailyRowsMap is map
+        && appData.dailyRowsMap.size() <= 2000
+        && appData.dailyMinutesMap is map
+        && appData.dailyMinutesMap.size() <= 2000
+        && appData.yarnCoins is int
+        && appData.yarnCoins >= 0
+        && appData.yarnCoins <= 10000000
+        && appData.totalRowsAllTime is int
+        && appData.totalRowsAllTime >= 0
+        && appData.totalSecondsAllTime is number
+        && appData.totalSecondsAllTime >= 0
+        && appData.rowsAwardedCoinRemainder is number
+        && appData.rowsAwardedCoinRemainder >= 0
+        && appData.secondsAwardedCoinRemainder is number
+        && appData.secondsAwardedCoinRemainder >= 0
+        && appData.hapticsEnabled is bool
+        && appData.notificationsEnabled is bool
+        && appData.theme in ['light', 'dark'];
+    }
+
+    function isValidUserSyncState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'schemaVersion',
+          'clientUpdatedAt',
+          'deviceLabel',
+          'appData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'schemaVersion',
+          'clientUpdatedAt',
+          'deviceLabel',
+          'appData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.schemaVersion <= 100
+        && data.clientUpdatedAt is int
+        && data.clientUpdatedAt > 0
+        && data.deviceLabel is string
+        && data.deviceLabel.size() >= 1
+        && data.deviceLabel.size() <= 80
+        && isValidAppData(data.appData)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Split PII collection: strictly owner-only private profile
+    match /users/{userId}/private/profile {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Private cloud sync state: strictly owner-only
+    match /users/{userId}/syncState/main {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserSyncState(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserSyncState(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schemaVersion',
+          'clientUpdatedAt',
+          'deviceLabel',
+          'appData',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

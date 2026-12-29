@@ -11,56 +11,14 @@ export type TabId =
 
 export type PetSpecies = 'kitten' | 'owl' | 'dragon' | 'bunny' | 'hippo' | 'mouse' | 'ninja_cat';
 
-export type PetAccessory = 'beanie' | 'scarf' | 'glasses' | 'bow' | 'flower_crown';
-
-export type PetCostume =
-  | 'none'
-  | 'knit_sweater'
-  | 'wizard'
-  | 'explorer'
-  | 'kimono'
-  | 'royal'
-  | 'raincoat';
-
-export type FurnitureKind =
-  | 'armchair'
-  | 'sofa'
-  | 'yarn_basket'
-  | 'bookshelf'
-  | 'floor_lamp'
-  | 'plant'
-  | 'rug'
-  | 'coffee_table'
-  | 'cat_tree'
-  | 'window'
-  | 'wall_art'
-  | 'bed';
-
-export type RoomWallPreset = 'cream' | 'sage' | 'peach' | 'lavender' | 'evening';
-export type RoomFloorPreset = 'oak' | 'birch' | 'wool' | 'terracotta';
-export type RoomLighting = 'day' | 'evening';
-
-export interface RoomFurnitureItem {
-  id: string;
-  kind: FurnitureKind;
-  x: number; // percentage 0..100
-  y: number; // percentage 0..100
-  scale: number; // 0.6..1.6
-  flipX: boolean;
-  color: string;
-  zIndex: number;
-}
-
-export interface RoomState {
-  wallPreset: RoomWallPreset;
-  floorPreset: RoomFloorPreset;
-  lighting: RoomLighting;
-  items: RoomFurnitureItem[];
-  petX: number; // percentage 0..100
-  petY: number; // percentage 0..100
-}
-
-export type WallFrame = 'classic' | 'botanical' | 'amber' | 'linen';
+export type WallFrame =
+  | 'classic'
+  | 'botanical'
+  | 'amber'
+  | 'linen'
+  | 'pixar_yarn'
+  | 'pixar_botanical'
+  | 'pixar_royal';
 
 export type ProjectType =
   | 'sweater'
@@ -74,7 +32,16 @@ export type ProjectType =
 
 export type ProjectStatus = 'active' | 'paused' | 'done';
 
-export type YarnWeight = 'lace' | 'fingering' | 'dk' | 'worsted' | 'bulky' | 'super_bulky';
+export type YarnWeight =
+  | 'lace'
+  | 'fingering'
+  | 'sport'
+  | 'dk'
+  | 'worsted'
+  | 'aran'
+  | 'bulky'
+  | 'super_bulky'
+  | 'jumbo';
 
 export type GarmentSize = 'child' | 'xs' | 's' | 'm' | 'l' | 'xl' | 'xxl';
 
@@ -136,6 +103,20 @@ export interface YarnStashItem {
   createdAt: number;
 }
 
+export interface ProjectYarnSlot {
+  stashItemId?: string;
+  brand: string;
+  colorName: string;
+  weight?: YarnWeight;
+  metersPer100g?: number;
+  gramsPerSkein?: number;
+  metersPerSkein?: number;
+  strands: number;
+  plannedSkeins?: number;
+  estimatedGrams?: number;
+  estimatedMeters?: number;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -148,6 +129,10 @@ export interface Project {
   yarnBrand: string;
   yarnColor: string;
   stashItemId?: string;
+  secondaryYarn?: ProjectYarnSlot;
+  yarnBlendSummary?: string;
+  gaugeStitches10cm?: number;
+  gaugeRows10cm?: number;
   plannedSkeins?: number;
   deductedSkeins?: number;
   yarnDeducted?: boolean;
@@ -214,10 +199,6 @@ export interface PetState {
   name: string;
   hasChosenStarter: boolean;
   unlockedSpecies: PetSpecies[];
-  unlockedAccessories: PetAccessory[];
-  equippedAccessories: PetAccessory[];
-  unlockedCostumes: PetCostume[];
-  equippedCostume: PetCostume;
   unlockedFrames: WallFrame[];
   activeFrame: WallFrame;
   lastKnitAt: number; // epoch ms
@@ -248,7 +229,6 @@ export interface AppState {
   projects: Project[];
   sessions: SessionLog[];
   pet: PetState;
-  room: RoomState;
   yarnGame: YarnGameState;
   yarnCoins: number;
   totalRowsAllTime: number;

@@ -2,10 +2,13 @@ import React, { useRef, useState } from 'react';
 import {
   Bell,
   Clock,
+  Cloud,
+  CloudOff,
   Download,
   Info,
   LogOut,
   Moon,
+  RefreshCw,
   RotateCcw,
   Sun,
   Upload,
@@ -13,11 +16,26 @@ import {
   Vibrate,
 } from 'lucide-react';
 import { AppState } from '../types/knitpet';
+import { CloudSyncStatus } from '../firebase/syncService';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+
+interface CloudUserSummary {
+  displayName: string;
+  email: string;
+  photoURL?: string | null;
+}
 
 interface SettingsViewProps {
   state: AppState;
   profileName: string;
+  cloudUser: CloudUserSummary | null;
+  cloudStatus: CloudSyncStatus;
+  cloudLastSyncAt: number | null;
+  cloudError: string | null;
+  onCloudSignIn: () => void;
+  onCloudSignOut: () => void;
+  onCloudSyncNow: () => void;
+  onCloudPullNow: () => void;
   onLogoutProfile: () => void;
   onToggleTheme: () => void;
   onToggleHaptics: () => void;
@@ -73,6 +91,14 @@ function M3Switch({
 export function SettingsView({
   state,
   profileName,
+  cloudUser,
+  cloudStatus,
+  cloudLastSyncAt,
+  cloudError,
+  onCloudSignIn,
+  onCloudSignOut,
+  onCloudSyncNow,
+  onCloudPullNow,
   onLogoutProfile,
   onToggleTheme,
   onToggleHaptics,
@@ -135,6 +161,91 @@ export function SettingsView({
           <LogOut className="w-4 h-4" />
           Выйти
         </button>
+      </section>
+
+      {/* Облачная синхронизация */}
+      <section className="rounded-[24px] bg-md-container-low border border-md-outline-variant/60 p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <span
+              className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
+                cloudUser
+                  ? 'bg-sage-soft text-sage'
+                  : 'bg-md-container-high text-ink-muted'
+              }`}
+            >
+              {cloudUser ? <Cloud className="w-5 h-5" /> : <CloudOff className="w-5 h-5" />}
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-display text-lg font-semibold text-ink">
+                Облачная синхронизация
+              </h2>
+              {cloudUser ? (
+                <>
+                  <p className="mt-0.5 text-sm font-medium text-ink truncate">
+                    {cloudUser.displayName} · <span className="text-ink-muted font-normal">{cloudUser.email}</span>
+                  </p>
+                  <p className="text-xs text-ink-muted tabular-nums mt-0.5">
+                    {cloudStatus === 'syncing' && 'Синхронизация…'}
+                    {cloudStatus === 'synced' &&
+                      (cloudLastSyncAt
+                        ? `Синхронизировано в ${new Date(cloudLastSyncAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}`
+                        : 'Синхронизировано')}
+                    {cloudStatus === 'error' && (cloudError || 'Не удалось синхронизировать')}
+                    {cloudStatus === 'offline' && 'Нет сети — изменения сохранены локально'}
+                    {cloudStatus === 'off' && 'Подключено'}
+                  </p>
+                </>
+              ) : (
+                <p className="mt-0.5 text-xs text-ink-muted leading-relaxed">
+                  Войдите через Google, чтобы проекты, склад пряжи, схемы и питомец синхронизировались между телефоном и компьютером. Фото и PDF остаются локально на устройстве.
+                </p>
+              )}
+            </div>
+          </div>
+
+          {!cloudUser && (
+            <button
+              type="button"
+              onClick={onCloudSignIn}
+              className="inline-flex items-center gap-2 min-h-[44px] px-5 rounded-full bg-sage text-white text-sm font-semibold hover:bg-sage-hover transition-colors cursor-pointer shrink-0"
+            >
+              <Cloud className="w-4 h-4" />
+              Войти через Google
+            </button>
+          )}
+        </div>
+
+        {cloudUser && (
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={onCloudSyncNow}
+              disabled={cloudStatus === 'syncing'}
+              className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-full bg-sage text-white text-xs sm:text-sm font-semibold hover:bg-sage-hover disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`} />
+              Сохранить в облако
+            </button>
+            <button
+              type="button"
+              onClick={onCloudPullNow}
+              disabled={cloudStatus === 'syncing'}
+              className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-full bg-md-container-high text-ink text-xs sm:text-sm font-semibold hover:bg-md-container-highest disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              Загрузить из облака
+            </button>
+            <button
+              type="button"
+              onClick={onCloudSignOut}
+              className="inline-flex items-center gap-2 min-h-[42px] px-4 rounded-full text-ink-muted text-xs sm:text-sm font-medium hover:bg-md-container hover:text-ink transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Отключить облако
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Внешний вид и отклик */}

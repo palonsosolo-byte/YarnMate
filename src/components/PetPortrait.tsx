@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { PET_CATALOG } from '../data/catalog';
-import { PetAccessory, PetCostume, PetSpecies } from '../types/knitpet';
+import { getPetStageVisual, PetStage } from '../data/catalog';
+import { PetSpecies } from '../types/knitpet';
 
 interface PetPortraitProps {
   species: PetSpecies;
-  equippedAccessories: PetAccessory[];
-  equippedCostume?: PetCostume;
+  /** Текущий уровень питомца (1–10) для отображения нужной стадии эволюции */
+  level?: number;
+  /** Явно заданная стадия (например, для карточек выбора вида или галереи) */
+  stageOverride?: PetStage;
   isKnitting?: boolean;
   isDrowsy?: boolean;
   isTurtle?: boolean;
   interactive?: boolean;
-  /** Skip card background/rounding so the pet sits seamlessly inside the room */
+  /** Без рамки и фона карточки — для комнаты, главной и мини-игры */
   bare?: boolean;
-  /** Incrementing value (e.g. row counter) triggers a joyful hop + sparkle burst */
+  /** Счётчик для запуска радостного прыжка и искр при +1 ряде */
   reactKey?: number;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
@@ -37,8 +39,8 @@ const IDLE_CLASSES: Record<PetSpecies, string> = {
 
 export function PetPortrait({
   species,
-  equippedAccessories,
-  equippedCostume = 'none',
+  level = 1,
+  stageOverride,
   isKnitting = false,
   isDrowsy = false,
   isTurtle = false,
@@ -52,12 +54,18 @@ export function PetPortrait({
   const [joyBurst, setJoyBurst] = useState(0);
   const prevReactKeyRef = useRef<number | undefined>(reactKey);
   const burstTimeoutRef = useRef<number | null>(null);
-  const pet = PET_CATALOG.find((p) => p.id === species) ?? PET_CATALOG[0];
 
-  // Reset image fallback when switching species
+  const visual = getPetStageVisual(species, level, stageOverride);
+  const { pet, stage, stageMeta } = visual;
+
+  const usePixarFullFrame = visual.isPixarFullFrame;
+  const displayImage = visual.image;
+  const isEggStage = stage === 'egg';
+
+  // Сбрасываем ошибку загрузки при смене картинки
   useEffect(() => {
     setImgError(false);
-  }, [species]);
+  }, [displayImage]);
 
   const triggerJoy = () => {
     setJoyBurst((k) => k + 1);
@@ -77,7 +85,7 @@ export function PetPortrait({
     };
   }, []);
 
-  // Celebrate when row count increases (ignore initial mount and decrements)
+  // Реагируем радостным прыжком на увеличение счётчика рядов
   useEffect(() => {
     if (reactKey === undefined) return;
     if (prevReactKeyRef.current !== undefined && reactKey > prevReactKeyRef.current) {
@@ -90,9 +98,11 @@ export function PetPortrait({
     ? 'animate-pet-turtle'
     : isDrowsy
       ? 'animate-knit-drowse'
-      : isKnitting
-        ? 'animate-knit-bob'
-        : IDLE_CLASSES[species];
+      : isEggStage
+        ? 'animate-pet-idle-hippo'
+        : isKnitting
+          ? 'animate-knit-bob'
+          : IDLE_CLASSES[species];
 
   const shadowAnimClass = isDrowsy
     ? 'animate-pet-shadow-idle'
@@ -101,6 +111,18 @@ export function PetPortrait({
       : 'animate-pet-shadow-idle';
 
   const isCompact = size === 'sm';
+  const showStageOverlays = !usePixarFullFrame && !isEggStage;
+
+  // Оформление рамки и мягкой ауры стадии
+  const frameClass = bare
+    ? usePixarFullFrame
+      ? 'rounded-[28%] overflow-hidden shadow-md ring-2 ring-[#FAF6EE]/90 dark:ring-white/25 bg-[#F4F2EC]'
+      : ''
+    : usePixarFullFrame
+      ? `overflow-hidden rounded-[24px] bg-[#EFE9DC] shadow-sm ring-2 ${stageMeta.ringClass}`
+      : `overflow-hidden rounded-2xl bg-[#F4F2EC] dark:bg-[#EAE6DC] ring-1 ${
+          visual.isLegend ? 'ring-[#E8B838]/80' : visual.isTier2 ? 'ring-amber/55' : 'ring-transparent dark:ring-white/15'
+        }`;
 
   return (
     <div
@@ -118,25 +140,32 @@ export function PetPortrait({
             }
           : undefined
       }
-      className={`group relative flex items-center justify-center select-none transition-transform duration-200 ${
-        bare
-          ? ''
-          : 'overflow-hidden rounded-2xl bg-[#F4F2EC] dark:bg-[#EAE6DC] dark:ring-1 dark:ring-white/15'
-      } ${
+      className={`group relative flex items-center justify-center select-none transition-transform duration-200 ${frameClass} ${
         interactive
-          ? 'cursor-pointer hover:scale-[1.015] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-sage/50'
+          ? 'cursor-pointer hover:scale-[1.018] active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-sage/60'
           : ''
       } ${SIZE_CLASSES[size]} ${className}`}
     >
-      {/* Subtle grounded floor shadow */}
-      {!isCompact && !bare && (
+      {/* Мягкая тень под лапками для классических стикеров */}
+      {!isCompact && !bare && !usePixarFullFrame && (
         <span
           aria-hidden="true"
           className={`pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 w-[58%] h-3 rounded-full bg-[#3A362E]/25 blur-[2px] ${shadowAnimClass}`}
         />
       )}
 
-      {/* Joy hop wrapper (separate from continuous idle loop so animations never clash) */}
+      {/* Мягкая аура стадии позади классического стикера */}
+      {!bare && !usePixarFullFrame && (visual.isLegend || visual.isTier2 || stage === 'master') && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 rounded-full blur-xl opacity-45"
+          style={{
+            background: `radial-gradient(circle, ${stageMeta.auraHex} 0%, transparent 72%)`,
+          }}
+        />
+      )}
+
+      {/* Обёртка для радостного подпрыгивания (отделена от фонового покачивания) */}
       <div
         key={joyBurst > 0 ? `joy-${joyBurst}` : 'steady'}
         className={`relative w-full h-full flex items-center justify-center ${
@@ -144,26 +173,21 @@ export function PetPortrait({
         }`}
       >
         {isTurtle ? (
-          /* Playful turtle joke state after 3 skipped break reminders */
-          <div className={`relative w-full h-full flex items-center justify-center p-4 ${baseAnimClass}`}>
+          /* Шуточный образ черепашки после 3 пропущенных разминок */
+          <div className={`relative w-full h-full flex items-center justify-center p-4 bg-[#F4F2EC] ${baseAnimClass}`}>
             <svg viewBox="0 0 180 180" className="w-full h-full" aria-label="Питомец в образе черепашки">
               <ellipse cx="90" cy="138" rx="58" ry="12" fill="#E1DDD2" />
-              {/* Legs */}
               <ellipse cx="52" cy="122" rx="14" ry="9" fill="#6F947E" />
               <ellipse cx="122" cy="122" rx="14" ry="9" fill="#6F947E" />
-              {/* Tail */}
               <path d="M36 108 L22 114 L38 118 Z" fill="#6F947E" />
-              {/* Head */}
               <circle cx="142" cy="96" r="18" fill="#7DA28B" />
               <circle cx="147" cy="91" r="2.8" fill="#1E2522" />
               <path d="M144 102 Q150 105 154 101" stroke="#1E2522" strokeWidth="2" fill="none" strokeLinecap="round" />
-              {/* Knitted cozy shell */}
               <path d="M36 116 C36 62 132 62 132 116 Z" fill="#2D6A56" />
               <path d="M52 112 C56 78 112 78 116 112" stroke="#DCE7E1" strokeWidth="3" fill="none" strokeDasharray="6 4" />
               <path d="M84 68 L84 114" stroke="#B87A2D" strokeWidth="3" />
               <path d="M44 96 L124 96" stroke="#B87A2D" strokeWidth="2.5" opacity="0.85" />
               <path d="M34 116 L134 116" stroke="#1E4D3E" strokeWidth="6" strokeLinecap="round" />
-              {/* Little yarn ball */}
               <circle cx="152" cy="128" r="12" fill="#B87A2D" />
               <path d="M144 123 Q154 128 160 124" stroke="#F7F6F3" strokeWidth="1.8" fill="none" />
             </svg>
@@ -178,11 +202,159 @@ export function PetPortrait({
             </svg>
             <span className="mt-1 text-xs font-medium text-[#5B6460]">{pet.name}</span>
           </div>
+        ) : usePixarFullFrame ? (
+          /* Полнокадровый рендер стадии эволюции в стиле Pixar 3D CGI */
+          <div className={`relative w-full h-full overflow-hidden ${isEggStage && !isDrowsy ? 'animate-pet-idle-hippo' : ''}`}>
+            <img
+              src={displayImage}
+              alt={`${pet.name} — ${stageMeta.title}`}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className={`w-full h-full object-cover object-center transition-all duration-500 ${
+                isDrowsy
+                  ? 'saturate-[0.68] brightness-[0.94]'
+                  : !visual.hasFullStageArt && !isEggStage
+                    ? stage === 'baby'
+                      ? 'scale-[1.12] brightness-[1.06] saturate-[0.92]'
+                      : stage === 'apprentice'
+                        ? 'scale-[1.05] brightness-[1.02]'
+                        : stage === 'master'
+                          ? 'scale-[1.02] contrast-[1.04] saturate-[1.08]'
+                          : stage === 'legend'
+                            ? 'scale-[1.03] contrast-[1.06] saturate-[1.12] brightness-[1.04]'
+                            : 'scale-100'
+                    : ''
+              } ${
+                !bare && interactive ? 'group-hover:scale-[1.04]' : ''
+              }`}
+            />
+
+            {/* Деликатный цветовой отблеск вида для стадии «Яйцо» у других питомцев */}
+            {visual.isSpeciesEggTint && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 mix-blend-soft-light opacity-50"
+                style={{
+                  background: `radial-gradient(circle at 50% 42%, ${pet.accentHex} 0%, transparent 72%)`,
+                }}
+              />
+            )}
+
+            {/* Кинематографичный свет стадий для Pixar-портретов без отдельных 6 сцен */}
+            {!visual.hasFullStageArt && !isEggStage && !isDrowsy && (
+              <>
+                {stage === 'baby' && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 25%, rgba(255, 240, 224, 0.28) 0%, transparent 62%)',
+                      boxShadow: 'inset 0 0 24px rgba(242, 198, 174, 0.35)',
+                    }}
+                  />
+                )}
+                {stage === 'apprentice' && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      boxShadow: 'inset 0 0 20px rgba(92, 145, 114, 0.26)',
+                    }}
+                  />
+                )}
+                {stage === 'master' && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 10%, rgba(242, 201, 76, 0.22) 0%, transparent 58%)',
+                      boxShadow: 'inset 0 0 26px rgba(184, 122, 45, 0.34)',
+                    }}
+                  />
+                )}
+                {stage === 'legend' && (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0"
+                      style={{
+                        background:
+                          'radial-gradient(circle at 50% 12%, rgba(252, 211, 77, 0.32) 0%, transparent 56%)',
+                        boxShadow:
+                          'inset 0 0 34px rgba(242, 201, 76, 0.42), inset 0 -22px 26px rgba(31, 89, 71, 0.32)',
+                      }}
+                    />
+                    {/* Парящий золотой звёздный венец сверху, не перекрывая мордочку */}
+                    <svg
+                      viewBox="0 0 100 100"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 w-full h-full drop-shadow-[0_2px_6px_rgba(242,201,76,0.75)]"
+                    >
+                      <ellipse
+                        cx="50"
+                        cy="11"
+                        rx="22"
+                        ry="4.2"
+                        fill="none"
+                        stroke="#FDE68A"
+                        strokeWidth="1.4"
+                        opacity="0.92"
+                      />
+                      {[32, 41, 50, 59, 68].map((cx, i) => (
+                        <path
+                          key={cx}
+                          transform={`translate(${cx} ${i === 2 ? 7.2 : i % 2 === 1 ? 8.8 : 11}) scale(${i === 2 ? 0.92 : 0.62})`}
+                          d="M0 -4 L1.1 -1.2 L4 -0.9 L1.8 1 L2.4 3.8 L0 2.3 L-2.4 3.8 L-1.8 1 L-4 -0.9 L-1.1 -1.2 Z"
+                          fill="#FEF08A"
+                          stroke="#B45309"
+                          strokeWidth="0.45"
+                        />
+                      ))}
+                    </svg>
+                  </>
+                )}
+              </>
+            )}
+
+            {/* Лёгкое тёплое сияние по краю для легендарной стадии и II-тира */}
+            {(visual.isLegend || visual.isTier2) && visual.hasFullStageArt && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  boxShadow: visual.isLegend
+                    ? 'inset 0 0 28px rgba(242, 201, 76, 0.34)'
+                    : 'inset 0 0 18px rgba(217, 160, 72, 0.22)',
+                }}
+              />
+            )}
+
+            {/* Мягкая виньетка снизу для объёмной глубины на крупных карточках */}
+            {!isCompact && !bare && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/22 via-black/5 to-transparent"
+              />
+            )}
+
+            {/* Аккуратная метка II-уровня внутри стадии (для 3, 5, 7, 9 уровней) */}
+            {visual.isTier2 && !isCompact && !bare && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-3 left-3 px-2 py-0.5 rounded-full bg-white/88 text-[#8C591A] text-[10px] font-bold tracking-wider shadow-xs border border-[#E8C078]/60"
+              >
+                II
+              </span>
+            )}
+          </div>
         ) : (
+          /* Классический стикер со стилизованными эволюционными атрибутами стадий 2–6 */
           <div className={`relative w-full h-full flex items-center justify-center ${baseAnimClass}`}>
             <img
-              src={pet.image}
-              alt={pet.name}
+              src={displayImage}
+              alt={`${pet.name} — ${stageMeta.title}`}
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
               className={`w-full h-full object-contain p-1 pet-art-blend transition-all duration-300 ${
@@ -190,218 +362,107 @@ export function PetPortrait({
               }`}
             />
 
-            {/* Cozy SVG Costume Overlays */}
-            {equippedCostume === 'knit_sweater' && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
+            {/* Стилизованные эволюционные детали для остальных видов (стадии 2–6) */}
+            {showStageOverlays && stage === 'baby' && (
+              <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden="true">
+                {/* Мягкое вязаное гнездо-скорлупка снизу */}
                 <path
-                  d="M27 57 Q50 64 73 57 L76 74 Q50 82 24 74 Z"
-                  fill="#48947A"
-                  stroke="#245645"
-                  strokeWidth="1.6"
-                />
-                <path d="M29 61 Q50 68 71 61" stroke="#E8F1ED" strokeWidth="2.4" strokeLinecap="round" fill="none" />
-                <path d="M26 71 Q50 78 74 71" stroke="#E8F1ED" strokeWidth="2" strokeDasharray="3 2.5" fill="none" />
-                <circle cx="50" cy="67" r="1.8" fill="#E5B24C" stroke="#8C591A" strokeWidth="0.6" />
-                <circle cx="50" cy="73" r="1.8" fill="#E5B24C" stroke="#8C591A" strokeWidth="0.6" />
-              </svg>
-            )}
-
-            {equippedCostume === 'raincoat' && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                <path
-                  d="M26 57 Q50 63 74 57 L78 75 Q50 83 22 75 Z"
-                  fill="#F2C94C"
-                  stroke="#9C7A1F"
-                  strokeWidth="1.6"
-                />
-                <path d="M26 57 Q50 65 74 57 L70 53 Q50 58 30 53 Z" fill="#F7DC7E" stroke="#9C7A1F" strokeWidth="1.2" />
-                <line x1="50" y1="61" x2="50" y2="79" stroke="#9C7A1F" strokeWidth="1.3" />
-                <circle cx="46.5" cy="67" r="1.4" fill="#9C7A1F" />
-                <circle cx="46.5" cy="73" r="1.4" fill="#9C7A1F" />
-                <path d="M63 66 Q65 69 63 71 Q61 69 63 66 Z" fill="#5D9CEC" />
-              </svg>
-            )}
-
-            {equippedCostume === 'kimono' && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                <path
-                  d="M27 57 Q50 63 73 57 L76 76 Q50 83 24 76 Z"
-                  fill="#F2B8C6"
-                  stroke="#A86173"
-                  strokeWidth="1.5"
-                />
-                <path d="M36 58 L54 70 L64 58" fill="none" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" />
-                <rect x="24.5" y="67" width="51" height="6.5" rx="2.5" fill="#4E8D8A" stroke="#2D5C5A" strokeWidth="1.2" />
-                <circle cx="50" cy="70.2" r="2.8" fill="#F9E07F" />
-                <circle cx="35" cy="65" r="1.5" fill="#FFFFFF" opacity="0.8" />
-                <circle cx="66" cy="64" r="1.5" fill="#FFFFFF" opacity="0.8" />
-              </svg>
-            )}
-
-            {equippedCostume === 'explorer' && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                {/* Safari pith hat */}
-                <ellipse cx="50" cy="24.5" rx="22" ry="5" fill="#C9B38C" stroke="#6E5A3B" strokeWidth="1.4" />
-                <path d="M33 24 C34 11 66 11 67 24 Z" fill="#E0CEA8" stroke="#6E5A3B" strokeWidth="1.4" />
-                <path d="M33 21 Q50 24 67 21" stroke="#6F8C63" strokeWidth="2.8" fill="none" />
-                {/* Bandana & vest collar */}
-                <path d="M29 58 Q50 64 71 58 L73 70 Q50 76 27 70 Z" fill="#8FA37E" stroke="#536345" strokeWidth="1.4" />
-                <path d="M40 59 L50 71 L60 59 Z" fill="#D98A4E" stroke="#8A4E21" strokeWidth="1.2" />
-              </svg>
-            )}
-
-            {equippedCostume === 'wizard' && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                {/* Pointed starry hat */}
-                <ellipse cx="50" cy="26" rx="23" ry="5.5" fill="#3E4C8A" stroke="#222B54" strokeWidth="1.4" />
-                <path d="M33 25 L54 4 L66 25 Z" fill="#485696" stroke="#222B54" strokeWidth="1.4" strokeLinejoin="round" />
-                <path d="M33 22 Q50 26 66 22" stroke="#F2C94C" strokeWidth="2.4" fill="none" />
-                <path d="M51 12 l1.1 2.4 2.6.3-1.9 1.8.5 2.5-2.3-1.2-2.3 1.2.5-2.5-1.9-1.8 2.6-.3z" fill="#F2C94C" />
-                {/* Cape collar */}
-                <path d="M26 57 Q50 65 74 57 L78 73 Q50 81 22 73 Z" fill="#485696" stroke="#222B54" strokeWidth="1.5" />
-                <path d="M26 57 Q50 65 74 57" stroke="#F2C94C" strokeWidth="2" fill="none" />
-                <circle cx="50" cy="64" r="3" fill="#F2C94C" stroke="#9C7A1F" strokeWidth="1" />
-              </svg>
-            )}
-
-            {equippedCostume === 'royal' && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                {/* Golden crown */}
-                <path
-                  d="M36 24 L38 11 L45 18 L50 8 L55 18 L62 11 L64 24 Z"
-                  fill="#F2C94C"
-                  stroke="#9C7A1F"
+                  d="M22 76 Q50 86 78 76 L80 86 Q50 96 20 86 Z"
+                  fill="#F3ECE0"
+                  stroke="#C9B99F"
                   strokeWidth="1.4"
-                  strokeLinejoin="round"
                 />
-                <circle cx="50" cy="20" r="2" fill="#C94A61" />
-                <circle cx="41.5" cy="20.5" r="1.4" fill="#48947A" />
-                <circle cx="58.5" cy="20.5" r="1.4" fill="#48947A" />
-                {/* Velvet royal cape */}
-                <path d="M24 57 Q50 65 76 57 L79 75 Q50 83 21 75 Z" fill="#A63A50" stroke="#631C2B" strokeWidth="1.5" />
-                <path d="M25 57 Q50 65 75 57 L74 63 Q50 70 26 63 Z" fill="#FAF8F4" stroke="#C8C2B8" strokeWidth="1" />
-                <circle cx="40" cy="60.5" r="1" fill="#2A2622" />
-                <circle cx="60" cy="60.5" r="1" fill="#2A2622" />
-                <circle cx="50" cy="64.5" r="2.8" fill="#F2C94C" stroke="#9C7A1F" strokeWidth="0.9" />
+                <path d="M26 81 L32 76 L37 83 L43 77 L49 84 L55 77 L61 83 L67 76 L73 82" fill="none" stroke="#DFCEB4" strokeWidth="1.4" strokeLinecap="round" />
               </svg>
             )}
 
-            {/* Cozy SVG Accessory Overlays */}
-            {equippedAccessories.includes('beanie') && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                <circle cx="50" cy="11" r="5" fill="#B87A2D" />
-                <path d="M31 27 C32 12 68 12 69 27 Z" fill="#2D6A56" stroke="#1E4D3E" strokeWidth="1.4" />
-                <rect x="29" y="24" width="42" height="6.5" rx="3.2" fill="#1E4D3E" />
-                <path d="M36 22 L36 16 M44 21 L44 14 M52 21 L52 14 M60 22 L60 16" stroke="#E8F1ED" strokeWidth="1.2" opacity="0.65" />
+            {showStageOverlays && stage === 'apprentice' && (
+              <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden="true">
+                {/* Деревянные спицы ученика и шарфик */}
+                <line x1="18" y1="68" x2="36" y2="48" stroke="#9C6B3B" strokeWidth="2.2" strokeLinecap="round" />
+                <circle cx="17.5" cy="68.5" r="2.1" fill="#2D6A56" />
+                <path d="M32 58 Q50 64 68 58 L70 64 Q50 70 30 64 Z" fill="#C97F52" stroke="#8C512B" strokeWidth="1.1" />
+                <path d="M58 62 L63 62 L66 76 L60 77 Z" fill="#C97F52" stroke="#8C512B" strokeWidth="1.1" />
+                <path d="M59 68 L64 68 M60 73 L65 73" stroke="#FAF6EE" strokeWidth="1.4" />
               </svg>
             )}
 
-            {equippedAccessories.includes('flower_crown') && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                <path d="M30 27 Q50 22 70 27" stroke="#5C9172" strokeWidth="2.8" strokeLinecap="round" fill="none" />
-                {[34, 42, 50, 58, 66].map((cx, i) => (
-                  <g key={cx} transform={`translate(${cx} ${i % 2 === 0 ? 25 : 23.5})`}>
-                    <circle r="3.6" fill={i === 2 ? '#F7B7C4' : '#FFFFFF'} stroke="#D9D3C7" strokeWidth="0.6" />
-                    <circle r="1.4" fill="#F2C94C" />
-                  </g>
-                ))}
+            {showStageOverlays && stage === 'experienced' && (
+              <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden="true">
+                <circle cx="40" cy="46" r="7" fill="none" stroke="#8C672A" strokeWidth="1.5" />
+                <circle cx="60" cy="46" r="7" fill="none" stroke="#8C672A" strokeWidth="1.5" />
+                <path d="M47 46 L53 46" stroke="#8C672A" strokeWidth="1.5" />
+                <path d="M29 59 Q50 65 71 59 L73 71 Q50 77 27 71 Z" fill="#7EA18E" stroke="#3E6350" strokeWidth="1.3" opacity="0.92" />
               </svg>
             )}
 
-            {equippedAccessories.includes('bow') && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                <g transform="translate(65 24) rotate(16)">
-                  <path d="M0 0 L-9 -5 L-9 5 Z" fill="#F08A9D" stroke="#A64B5E" strokeWidth="1.1" strokeLinejoin="round" />
-                  <path d="M0 0 L9 -5 L9 5 Z" fill="#F08A9D" stroke="#A64B5E" strokeWidth="1.1" strokeLinejoin="round" />
-                  <circle r="2.7" fill="#F7B7C4" stroke="#A64B5E" strokeWidth="1" />
+            {showStageOverlays && stage === 'master' && (
+              <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden="true">
+                <g>
+                  <ellipse cx="50" cy="21" rx="20" ry="6.5" fill="#2D6A56" stroke="#1B4437" strokeWidth="1.2" transform="rotate(-7 50 21)" />
+                  <path d="M49 14 L50 10" stroke="#B87A2D" strokeWidth="1.8" strokeLinecap="round" />
                 </g>
+                <circle cx="17" cy="54" r="5" fill="#D49A48" stroke="#8C591A" strokeWidth="0.9" />
+                <circle cx="83" cy="50" r="4.5" fill="#5C9172" stroke="#2B523D" strokeWidth="0.9" />
               </svg>
             )}
 
-            {equippedAccessories.includes('glasses') && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                <circle cx="40" cy="46" r="7.2" fill="none" stroke="#1E2522" strokeWidth="1.8" />
-                <circle cx="60" cy="46" r="7.2" fill="none" stroke="#1E2522" strokeWidth="1.8" />
-                <path d="M47.2 46 L52.8 46" stroke="#1E2522" strokeWidth="1.8" />
-              </svg>
-            )}
-
-            {equippedAccessories.includes('scarf') && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                aria-hidden="true"
-              >
-                <path d="M31 56 Q50 63 69 56 L71 63 Q50 70 29 63 Z" fill="#B87A2D" stroke="#8C591A" strokeWidth="1.2" />
-                <path d="M58 61 L64 61 L68 78 L61 79 Z" fill="#B87A2D" stroke="#8C591A" strokeWidth="1.2" />
-                <path d="M59.5 67 L65.5 67 M60.5 73 L66.5 73" stroke="#F7F6F3" strokeWidth="1.6" />
+            {showStageOverlays && stage === 'legend' && (
+              <svg viewBox="0 0 100 100" className="pointer-events-none absolute inset-0 w-full h-full" aria-hidden="true">
+                <ellipse cx="50" cy="14" rx="20" ry="4.8" fill="none" stroke="#F2C94C" strokeWidth="1.8" opacity="0.92" />
+                {[36, 44, 50, 56, 64].map((cx, i) => (
+                  <path
+                    key={cx}
+                    transform={`translate(${cx} ${i === 2 ? 9.5 : i % 2 === 1 ? 11.5 : 14}) scale(${i === 2 ? 0.9 : 0.65})`}
+                    d="M0 -4 L1.1 -1.2 L4 -0.9 L1.8 1 L2.4 3.8 L0 2.3 L-2.4 3.8 L-1.8 1 L-4 -0.9 L-1.1 -1.2 Z"
+                    fill="#F9DF74"
+                    stroke="#B5851E"
+                    strokeWidth="0.5"
+                  />
+                ))}
+                <path d="M23 58 Q50 66 77 58 L81 76 Q50 85 19 76 Z" fill="#1F5947" stroke="#E5B94C" strokeWidth="1.4" opacity="0.94" />
+                <circle cx="50" cy="66" r="3" fill="#F2C94C" stroke="#8C591A" strokeWidth="0.9" />
               </svg>
             )}
           </div>
         )}
       </div>
 
-      {/* Animated floating zZ sleep letters */}
+      {/* Плавающие искры для легендарной стадии и II-тира */}
+      {(visual.isLegend || visual.isTier2) && !isDrowsy && !isTurtle && !isCompact && !bare && (
+        <>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-5 right-5 w-2 h-2 rounded-full bg-[#F9DF74] shadow-[0_0_8px_#F2C94C] animate-pet-knit-sparkle-1"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-12 left-4 w-1.5 h-1.5 rounded-full bg-[#FFE999] shadow-[0_0_6px_#F2C94C] animate-pet-knit-sparkle-2"
+          />
+        </>
+      )}
+
+      {/* Сонные буквы zZ */}
       {isDrowsy && !isTurtle && (
         <div
           className="pointer-events-none absolute top-4 right-4 flex items-end select-none"
           aria-hidden="true"
         >
-          <span className="font-display italic font-semibold text-xs text-[#5B6460]/80 animate-pet-zzz zzz-1">
+          <span className="font-display italic font-semibold text-xs text-[#5B6460]/80 drop-shadow-xs animate-pet-zzz zzz-1">
             z
           </span>
-          <span className="font-display italic font-semibold text-base text-[#5B6460]/90 -ml-0.5 animate-pet-zzz zzz-2">
+          <span className="font-display italic font-semibold text-base text-[#5B6460]/90 drop-shadow-xs -ml-0.5 animate-pet-zzz zzz-2">
             Z
           </span>
           {!isCompact && (
-            <span className="font-display italic font-semibold text-xs text-[#5B6460]/75 -ml-0.5 animate-pet-zzz zzz-3">
+            <span className="font-display italic font-semibold text-xs text-[#5B6460]/75 drop-shadow-xs -ml-0.5 animate-pet-zzz zzz-3">
               z
             </span>
           )}
         </div>
       )}
 
-      {/* Subtle animated knitting needles badge + rising sparkles while knitting together */}
+      {/* Значок анимированных спиц во время вязания */}
       {isKnitting && !isDrowsy && !isTurtle && !isCompact && (
         <>
           <span
@@ -414,7 +475,7 @@ export function PetPortrait({
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-[#FFFFFF]/90 border border-[#E3E0D8] shadow-xs flex items-center justify-center"
+            className="pointer-events-none absolute bottom-2.5 right-2.5 w-9 h-9 rounded-full bg-[#FFFFFF]/92 border border-[#E3E0D8] shadow-xs flex items-center justify-center"
           >
             <svg viewBox="0 0 32 32" className="w-6 h-6" fill="none">
               <g className="animate-pet-needle-left">
@@ -432,32 +493,20 @@ export function PetPortrait({
         </>
       )}
 
-      {/* Joyful hearts & sparkles burst when tapped or when a row is knitted */}
+      {/* Всплеск сердечек и звёздочек при нажатии или +1 ряде */}
       {joyBurst > 0 && (
         <div
           key={`burst-${joyBurst}`}
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-10 flex items-center justify-center"
         >
-          <svg
-            viewBox="0 0 24 24"
-            className="w-4 h-4 text-[#B87A2D] animate-pet-mote-left -mr-1"
-            fill="currentColor"
-          >
+          <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#B87A2D] animate-pet-mote-left -mr-1" fill="currentColor">
             <path d="M12 21s-6.7-4.3-9.2-8.2C1.2 10.2 2.4 6.5 6 5.6c2-.5 4 .4 5.2 2 .3.4.5.4.8 0 1.2-1.6 3.2-2.5 5.2-2 3.6.9 4.8 4.6 3.2 7.2C18.7 16.7 12 21 12 21z" />
           </svg>
-          <svg
-            viewBox="0 0 24 24"
-            className="w-5 h-5 text-[#2D6A56] animate-pet-mote-center"
-            fill="currentColor"
-          >
+          <svg viewBox="0 0 24 24" className="w-5 h-5 text-[#2D6A56] animate-pet-mote-center" fill="currentColor">
             <path d="M12 2l2.4 6.2L21 10.5l-5.2 4.2 1.6 6.5L12 17.6 6.6 21.2l1.6-6.5L3 10.5l6.6-2.3L12 2z" />
           </svg>
-          <svg
-            viewBox="0 0 24 24"
-            className="w-3.5 h-3.5 text-[#B87A2D] animate-pet-mote-right -ml-1"
-            fill="currentColor"
-          >
+          <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 text-[#B87A2D] animate-pet-mote-right -ml-1" fill="currentColor">
             <path d="M12 21s-6.7-4.3-9.2-8.2C1.2 10.2 2.4 6.5 6 5.6c2-.5 4 .4 5.2 2 .3.4.5.4.8 0 1.2-1.6 3.2-2.5 5.2-2 3.6.9 4.8 4.6 3.2 7.2C18.7 16.7 12 21 12 21z" />
           </svg>
         </div>

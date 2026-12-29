@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Award, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { getPetLevelInfo } from '../data/catalog';
 import { AppState } from '../types/knitpet';
 import { formatDateKey } from '../storage/storage';
 import { PetPortrait } from './PetPortrait';
@@ -169,8 +170,7 @@ export function YarnMiniGame({ state, isDrowsy, onFinishRound }: YarnMiniGamePro
         <div className="pointer-events-none absolute bottom-2 right-3 w-24 sm:w-28 aspect-square opacity-95 z-10">
           <PetPortrait
             species={state.pet.species}
-            equippedAccessories={state.pet.equippedAccessories}
-            equippedCostume={state.pet.equippedCostume}
+            level={getPetLevelInfo(state.totalRowsAllTime).level}
             isKnitting={phase === 'playing'}
             isDrowsy={isDrowsy && phase !== 'playing'}
             reactKey={petBounceKey}

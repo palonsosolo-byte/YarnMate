@@ -11,9 +11,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { YARN_WEIGHTS } from '../data/catalog';
+import { detectYarnWeightByMeters, YARN_WEIGHTS } from '../data/catalog';
 import { Project, YarnStashItem, YarnWeight } from '../types/knitpet';
 import { exportStashPng } from '../utils/exportCards';
+import {
+  createYarnMeterageValue,
+  resolveMetersPer100g,
+  YarnMeterageInput,
+  YarnMeterageValue,
+} from './YarnMeterageInput';
 
 interface YarnStashViewProps {
   stash: YarnStashItem[];
@@ -88,6 +94,9 @@ export function YarnStashView({
   const [weightFilter, setWeightFilter] = useState<'all' | YarnWeight>('all');
   const [onlyInStock, setOnlyInStock] = useState(false);
   const [editing, setEditing] = useState<YarnStashItem | null>(null);
+  const [yarnMeterage, setYarnMeterage] = useState<YarnMeterageValue>(() =>
+    createYarnMeterageValue('dk', 'perSkein', 50, 120)
+  );
   const [isNewModal, setIsNewModal] = useState(false);
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
@@ -112,6 +121,7 @@ export function YarnStashView({
   const openNewModal = () => {
     setIsNewModal(true);
     setSubmitAttempted(false);
+    setYarnMeterage(createYarnMeterageValue('dk', 'perSkein', 50, 120));
     setEditing({
       id: `yarn-${Date.now()}`,
       brand: '',
@@ -127,6 +137,35 @@ export function YarnStashView({
       location: '',
       notes: '',
       createdAt: Date.now(),
+    });
+  };
+
+  const handleMeterageChange = (next: YarnMeterageValue) => {
+    setYarnMeterage(next);
+    setEditing((prev) => {
+      if (!prev) return prev;
+      if (next.mode === 'perSkein') {
+        const gParsed = Number.parseFloat(next.gramsPerSkein);
+        const mParsed = Number.parseFloat(next.metersPerSkein);
+        const grams = Number.isFinite(gParsed) && gParsed > 0 ? gParsed : prev.gramsPerSkein;
+        const meters = Number.isFinite(mParsed) && mParsed > 0 ? mParsed : prev.metersPerSkein;
+        return {
+          ...prev,
+          weight: next.weight,
+          gramsPerSkein: Math.max(1, Math.round(grams)),
+          metersPerSkein: Math.max(1, Math.round(meters)),
+        };
+      }
+      const gParsed = Number.parseFloat(next.gramsPerSkein);
+      const grams =
+        Number.isFinite(gParsed) && gParsed > 0 ? Math.round(gParsed) : prev.gramsPerSkein || 50;
+      const m100 = resolveMetersPer100g(next);
+      return {
+        ...prev,
+        weight: next.weight,
+        gramsPerSkein: Math.max(1, grams),
+        metersPerSkein: Math.max(1, Math.round((m100 * grams) / 100)),
+      };
     });
   };
 
@@ -433,6 +472,21 @@ export function YarnStashView({
                       onClick={() => {
                         setIsNewModal(false);
                         setSubmitAttempted(false);
+                        const detected =
+                          item.gramsPerSkein > 0 && item.metersPerSkein > 0
+                            ? detectYarnWeightByMeters(
+                                (item.metersPerSkein / item.gramsPerSkein) * 100
+                              )
+                            : item.weight;
+                        setYarnMeterage({
+                          ...createYarnMeterageValue(
+                            item.weight,
+                            'perSkein',
+                            item.gramsPerSkein,
+                            item.metersPerSkein
+                          ),
+                          weightManual: item.weight !== detected,
+                        });
                         setEditing(item);
                       }}
                       aria-label="Редактировать пряжу"
@@ -570,30 +624,15 @@ export function YarnStashView({
                 </div>
               </div>
 
-              <label className="block">
-                <span className="text-xs font-medium text-ink-muted">Толщина</span>
-                <select
-                  value={editing.weight}
-                  onChange={(e) => setEditing({ ...editing, weight: e.target.value as YarnWeight })}
-                  className="mt-1 w-full min-h-[42px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink"
-                >
-                  {(Object.keys(YARN_WEIGHTS) as YarnWeight[]).map((k) => (
-                    <option key={k} value={k}>
-                      {YARN_WEIGHTS[k].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block">
-                <span className="text-xs font-medium text-ink-muted">Партия / лот</span>
-                <input
-                  value={editing.dyeLot}
-                  onChange={(e) => setEditing({ ...editing, dyeLot: e.target.value })}
-                  placeholder="4821"
-                  className="mt-1 w-full min-h-[42px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink tabular-nums"
+              <div className="sm:col-span-2 rounded-xl border border-hairline bg-surface-alt/60 p-3.5">
+                <YarnMeterageInput
+                  title="Метраж и толщина"
+                  value={yarnMeterage}
+                  onChange={handleMeterageChange}
+                  syncMetersOnManualWeight={false}
+                  variant="plain"
                 />
-              </label>
+              </div>
 
               <label className="sm:col-span-2 block">
                 <span className="text-xs font-medium text-ink-muted">Состав</span>
@@ -634,32 +673,16 @@ export function YarnStashView({
               </label>
 
               <label className="block">
-                <span className="text-xs font-medium text-ink-muted">Вес мотка (г)</span>
+                <span className="text-xs font-medium text-ink-muted">Партия / лот</span>
                 <input
-                  type="number"
-                  min={1}
-                  value={editing.gramsPerSkein}
-                  onChange={(e) =>
-                    setEditing({ ...editing, gramsPerSkein: Math.max(1, Number(e.target.value) || 50) })
-                  }
+                  value={editing.dyeLot}
+                  onChange={(e) => setEditing({ ...editing, dyeLot: e.target.value })}
+                  placeholder="4821"
                   className="mt-1 w-full min-h-[42px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink tabular-nums"
                 />
               </label>
 
               <label className="block">
-                <span className="text-xs font-medium text-ink-muted">Метраж мотка (м)</span>
-                <input
-                  type="number"
-                  min={1}
-                  value={editing.metersPerSkein}
-                  onChange={(e) =>
-                    setEditing({ ...editing, metersPerSkein: Math.max(1, Number(e.target.value) || 100) })
-                  }
-                  className="mt-1 w-full min-h-[42px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink tabular-nums"
-                />
-              </label>
-
-              <label className="sm:col-span-2 block">
                 <span className="text-xs font-medium text-ink-muted">Где хранится</span>
                 <input
                   value={editing.location}

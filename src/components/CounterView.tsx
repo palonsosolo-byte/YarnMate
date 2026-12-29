@@ -9,6 +9,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Smartphone,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -239,7 +240,45 @@ export function CounterView({
   const [secLabelDraft, setSecLabelDraft] = useState(activeProject?.sectionLabel ?? 'Секция');
   const [repLabelDraft, setRepLabelDraft] = useState(activeProject?.repeatLabel ?? 'Повтор');
   const [showCyclePanel, setShowCyclePanel] = useState(false);
+  const [oneHandMode, setOneHandMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('yarnmate_one_hand_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [oneHandSide, setOneHandSide] = useState<'right' | 'left'>(() => {
+    try {
+      return window.localStorage.getItem('yarnmate_one_hand_side') === 'left' ? 'left' : 'right';
+    } catch {
+      return 'right';
+    }
+  });
   const touchStartXRef = useRef<number | null>(null);
+
+  const toggleOneHandMode = () => {
+    setOneHandMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('yarnmate_one_hand_mode', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const toggleOneHandSide = () => {
+    setOneHandSide((prev) => {
+      const next = prev === 'right' ? 'left' : 'right';
+      try {
+        window.localStorage.setItem('yarnmate_one_hand_side', next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setSecLabelDraft(activeProject?.sectionLabel ?? 'Секция');
@@ -402,6 +441,19 @@ export function CounterView({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+            <button
+              type="button"
+              onClick={toggleOneHandMode}
+              aria-pressed={oneHandMode}
+              className={`lg:hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                oneHandMode
+                  ? 'border-sage bg-sage-soft text-sage'
+                  : 'border-hairline bg-surface text-ink hover:bg-surface-muted'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              {oneHandMode ? 'Одна рука: вкл.' : 'Одна рука'}
+            </button>
             <button
               type="button"
               onClick={onOpenPatternsTab}
@@ -746,8 +798,7 @@ export function CounterView({
           <div className="mt-4 flex flex-col items-center">
             <PetPortrait
               species={state.pet.species}
-              equippedAccessories={state.pet.equippedAccessories}
-              equippedCostume={state.pet.equippedCostume}
+              level={levelInfo.level}
               isKnitting={state.timer.isRunning}
               isDrowsy={drowsy}
               isTurtle={state.timer.turtleMode}
@@ -1075,6 +1126,98 @@ export function CounterView({
             </div>
           </div>
         </div>
+      )}
+
+      {/* One-handed thumb dock for mobile (< lg) */}
+      {oneHandMode && (
+        <>
+          <div className="h-36 lg:hidden" aria-hidden="true" />
+          <div
+            className="lg:hidden fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 px-3 pointer-events-none"
+            role="region"
+            aria-label="Управление счётчиком одной рукой"
+          >
+            <div className="pointer-events-auto rounded-2xl border border-sage/35 bg-surface/95 backdrop-blur-md shadow-xl p-2.5 space-y-2">
+              <div className="flex items-center gap-1.5">
+                {([
+                  ['rows', 'Ряды', activeProject.rows],
+                  ['sections', activeProject.sectionLabel || 'Секции', activeProject.sections],
+                  ['repeats', activeProject.repeatLabel || 'Повторы', activeProject.repeats],
+                ] as [CounterKind, string, number][]).map(([k, lbl, val]) => {
+                  const active = selectedKind === k;
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setSelectedKind(k)}
+                      className={`flex-1 min-w-0 min-h-[34px] px-2 rounded-xl text-[11px] font-semibold truncate tabular-nums transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-sage-soft text-sage border border-sage/30'
+                          : 'bg-surface-alt text-ink-muted hover:text-ink border border-transparent'
+                      }`}
+                    >
+                      {lbl}: {val}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={toggleOneHandSide}
+                  title="Поменять руку"
+                  aria-label="Переключить сторону кнопок"
+                  className="min-h-[34px] px-2 rounded-xl bg-surface-alt text-[11px] font-medium text-ink-muted hover:text-ink whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {oneHandSide === 'right' ? 'Прав.' : 'Лев.'}
+                </button>
+              </div>
+
+              <div
+                className={`flex items-center gap-2 ${
+                  oneHandSide === 'left' ? 'flex-row-reverse' : 'flex-row'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={onToggleTimer}
+                  aria-label={state.timer.isRunning ? 'Пауза таймера' : 'Запустить таймер'}
+                  className={`w-12 h-[60px] rounded-xl border flex items-center justify-center shrink-0 transition-colors cursor-pointer active:scale-[0.97] ${
+                    state.timer.isRunning
+                      ? 'bg-amber-soft border-amber/30 text-amber-ink'
+                      : 'bg-surface-alt border-hairline text-ink'
+                  }`}
+                >
+                  {state.timer.isRunning ? (
+                    <Pause className="w-5 h-5" />
+                  ) : (
+                    <Play className="w-5 h-5" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onChangeCounter(selectedKind, -1)}
+                  disabled={activeProject[selectedKind] <= 0}
+                  aria-label="Уменьшить на 1"
+                  className="w-16 h-[60px] rounded-xl border border-hairline bg-surface-alt text-ink flex items-center justify-center gap-0.5 text-base font-semibold disabled:opacity-40 disabled:cursor-not-allowed shrink-0 transition-colors cursor-pointer active:scale-[0.97]"
+                >
+                  <Minus className="w-5 h-5" />1
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onChangeCounter(selectedKind, 1)}
+                  aria-label="Прибавить 1"
+                  className="flex-1 h-[60px] rounded-xl bg-sage text-white flex items-center justify-center gap-1.5 text-xl font-bold tabular-nums shadow-sm hover:bg-sage-hover transition-colors cursor-pointer active:scale-[0.97]"
+                >
+                  <Plus className="w-6 h-6" />1
+                  <span className="text-sm font-medium opacity-85">
+                    ({activeProject[selectedKind]})
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   BookOpen,
+  Cloud,
   Coffee,
   FolderKanban,
   Hash,
@@ -10,12 +11,13 @@ import {
   Info,
   Settings,
 } from 'lucide-react';
+import { User } from 'firebase/auth';
 import { CounterView } from './components/CounterView';
 import { PatternsView } from './components/PatternsView';
 import { PetPortrait } from './components/PetPortrait';
 import { PetView } from './components/PetView';
 import { PrintSheet, PrintTarget } from './components/PrintSheet';
-import { ProjectsView } from './components/ProjectsView';
+import { ProjectsView, YarnEstimatePayload } from './components/ProjectsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { StatsView } from './components/StatsView';
 import { BottomNavBar } from './components/navigation/BottomNavBar';
@@ -25,14 +27,21 @@ import { HomeView } from './pages/HomeView';
 import { SettingsView } from './pages/SettingsView';
 import { ProfileAuthView } from './pages/ProfileAuthView';
 import {
-  ACCESSORY_CATALOG,
-  COSTUME_CATALOG,
+  CloudSyncSnapshot,
+  CloudSyncStatus,
+  pullCloudState,
+  pushCloudState,
+  signInWithGoogleCloud,
+  signOutGoogleCloud,
+  subscribeToAuth,
+  subscribeToCloudState,
+} from './firebase/syncService';
+import {
   FRAME_CATALOG,
   getPetLevelInfo,
   PET_CATALOG,
 } from './data/catalog';
 import {
-  createDefaultRoomState,
   createInitialState,
   createResetState,
   exportStateAsJson,
@@ -58,12 +67,9 @@ import {
   CustomChart,
   LinkedCycleRule,
   PdfMeta,
-  PetAccessory,
-  PetCostume,
   PetSpecies,
   Project,
   ProjectStatus,
-  RoomState,
   TabId,
   WallFrame,
   YarnStashItem,
@@ -108,6 +114,19 @@ export default function App() {
   const [printTarget, setPrintTarget] = useState<PrintTarget>(null);
   const toastTimeoutRef = useRef<number | null>(null);
 
+  // Firebase cloud sync state
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('off');
+  const [cloudLastSyncAt, setCloudLastSyncAt] = useState<number | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudConflict, setCloudConflict] = useState<CloudSyncSnapshot | null>(null);
+  const lastPushedTsRef = useRef<number>(0);
+  const isApplyingRemoteRef = useRef<boolean>(false);
+  const cloudInitializedRef = useRef<boolean>(false);
+  const stateRef = useRef<AppState>(state);
+  stateRef.current = state;
+
   useEffect(() => {
     const clearPrint = () => setPrintTarget(null);
     window.addEventListener('afterprint', clearPrint);
@@ -129,6 +148,133 @@ export default function App() {
       saveState(state);
     }
   }, [activeProfile, state]);
+
+  // Listen to Firebase Auth state changes
+  useEffect(() => {
+    const unsub = subscribeToAuth((user) => {
+      setCloudUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setCloudStatus('off');
+        setCloudError(null);
+        setCloudConflict(null);
+        cloudInitializedRef.current = false;
+      }
+    });
+    return unsub;
+  }, []);
+
+  // Initial sync check + live cross-device listener when authenticated
+  useEffect(() => {
+    if (!authReady || !cloudUser) return;
+    let cancelled = false;
+    const uid = cloudUser.uid;
+    cloudInitializedRef.current = false;
+    setCloudStatus('syncing');
+    setCloudError(null);
+
+    pullCloudState(uid)
+      .then((remote) => {
+        if (cancelled) return;
+        if (!remote || !remote.appData) {
+          const ts = Date.now();
+          lastPushedTsRef.current = ts;
+          return pushCloudState(uid, stateRef.current, ts).then(() => {
+            if (cancelled) return;
+            setCloudLastSyncAt(ts);
+            setCloudStatus('synced');
+            cloudInitializedRef.current = true;
+          });
+        }
+        // Prompt user instead of silently overwriting local state on initial connect
+        setCloudConflict(remote);
+        setCloudStatus('synced');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.toLowerCase().includes('quota')) {
+          setCloudError('Превышен дневной лимит синхронизации');
+        } else if (!navigator.onLine) {
+          setCloudStatus('offline');
+          return;
+        } else {
+          setCloudError('Ошибка подключения к облаку');
+        }
+        setCloudStatus('error');
+      });
+
+    const unsub = subscribeToCloudState(
+      uid,
+      (snap) => {
+        if (cancelled || !cloudInitializedRef.current) return;
+        if (snap.clientUpdatedAt <= lastPushedTsRef.current) return;
+        if (!snap.appData || !Array.isArray(snap.appData.projects)) return;
+        lastPushedTsRef.current = snap.clientUpdatedAt;
+        isApplyingRemoteRef.current = true;
+        setState((prev) => ({
+          ...prev,
+          ...snap.appData,
+          yarnStash: snap.appData.yarnStash ?? prev.yarnStash,
+          customCharts: snap.appData.customCharts ?? prev.customCharts,
+          pdfMetas: snap.appData.pdfMetas ?? prev.pdfMetas,
+        }));
+        setCloudLastSyncAt(snap.clientUpdatedAt);
+        setCloudStatus('synced');
+        window.setTimeout(() => {
+          isApplyingRemoteRef.current = false;
+        }, 250);
+      },
+      (err) => {
+        if (cancelled) return;
+        setCloudError(
+          err.message.toLowerCase().includes('quota')
+            ? 'Превышен дневной лимит синхронизации'
+            : 'Ошибка синхронизации'
+        );
+        setCloudStatus('error');
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [authReady, cloudUser]);
+
+  // Debounced auto-push of local changes to cloud (never on keystroke / >= 1.8s debounce)
+  useEffect(() => {
+    if (!authReady || !cloudUser || !cloudInitializedRef.current || cloudConflict) return;
+    if (isApplyingRemoteRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setCloudStatus('offline');
+      return;
+    }
+
+    const uid = cloudUser.uid;
+    const timer = window.setTimeout(() => {
+      const ts = Date.now();
+      lastPushedTsRef.current = ts;
+      setCloudStatus('syncing');
+      pushCloudState(uid, stateRef.current, ts)
+        .then(() => {
+          setCloudLastSyncAt(ts);
+          setCloudStatus('synced');
+          setCloudError(null);
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : '';
+          setCloudError(
+            msg.toLowerCase().includes('quota')
+              ? 'Превышен дневной лимит синхронизации'
+              : 'Не удалось сохранить в облако'
+          );
+          setCloudStatus('error');
+        });
+    }, 1800);
+
+    return () => window.clearTimeout(timer);
+  }, [state, authReady, cloudUser, cloudConflict]);
 
   // Apply light/dark theme class on <html> and sync browser theme-color meta
   useEffect(() => {
@@ -581,82 +727,6 @@ export default function App() {
     showNotice(`${item.name} теперь с вами!`);
   };
 
-  const handleBuyOrEquipAccessory = (id: PetAccessory) => {
-    const item = ACCESSORY_CATALOG.find((a) => a.id === id);
-    if (!item) return;
-    setState((prev) => {
-      const unlocked = prev.pet.unlockedAccessories.includes(id);
-      if (!unlocked) {
-        if (prev.yarnCoins < item.cost) return prev;
-        return {
-          ...prev,
-          yarnCoins: prev.yarnCoins - item.cost,
-          pet: {
-            ...prev.pet,
-            unlockedAccessories: [...prev.pet.unlockedAccessories, id],
-            equippedAccessories: [...prev.pet.equippedAccessories, id],
-          },
-        };
-      }
-      const equipped = prev.pet.equippedAccessories.includes(id);
-      return {
-        ...prev,
-        pet: {
-          ...prev.pet,
-          equippedAccessories: equipped
-            ? prev.pet.equippedAccessories.filter((x) => x !== id)
-            : [...prev.pet.equippedAccessories, id],
-        },
-      };
-    });
-  };
-
-  const handleBuyOrEquipCostume = (id: PetCostume) => {
-    const item = COSTUME_CATALOG.find((c) => c.id === id);
-    if (!item) return;
-    setState((prev) => {
-      const unlocked =
-        item.cost === 0 || (prev.pet.unlockedCostumes ?? []).includes(id);
-      if (!unlocked) {
-        if (prev.yarnCoins < item.cost) return prev;
-        return {
-          ...prev,
-          yarnCoins: prev.yarnCoins - item.cost,
-          pet: {
-            ...prev.pet,
-            unlockedCostumes: [...(prev.pet.unlockedCostumes ?? ['none']), id],
-            equippedCostume: id,
-          },
-        };
-      }
-      return {
-        ...prev,
-        pet: {
-          ...prev.pet,
-          equippedCostume: id,
-        },
-      };
-    });
-    if (id !== 'none') {
-      showNotice(`Костюм «${item.name}» надет!`);
-    }
-  };
-
-  const handleUpdateRoom = (updater: (prev: RoomState) => RoomState) => {
-    setState((prev) => ({
-      ...prev,
-      room: updater(prev.room ?? createDefaultRoomState()),
-    }));
-  };
-
-  const handleResetRoom = () => {
-    setState((prev) => ({
-      ...prev,
-      room: createDefaultRoomState(),
-    }));
-    showNotice('Комната возвращена к уютной стартовой расстановке');
-  };
-
   const handleBuyOrSelectFrame = (id: WallFrame) => {
     const frame = FRAME_CATALOG.find((f) => f.id === id);
     if (!frame) return;
@@ -799,13 +869,112 @@ export default function App() {
     }
   };
 
-  const handleApplyYarnEstimate = (projectId: string, grams: number, meters: number) => {
+  const handleApplyYarnEstimate = (projectId: string, payload: YarnEstimatePayload) => {
+    setState((prev) => ({
+      ...prev,
+      projects: prev.projects.map((p) => {
+        if (p.id !== projectId) return p;
+        const primary = payload.primaryYarn;
+        return {
+          ...p,
+          estimatedGrams: payload.grams,
+          estimatedMeters: payload.meters,
+          plannedSkeins: payload.plannedSkeins ?? p.plannedSkeins,
+          stashItemId: primary?.stashItemId ?? p.stashItemId,
+          yarnBrand: primary?.stashItemId ? primary.brand : (p.yarnBrand || primary?.brand || ''),
+          yarnColor: primary?.stashItemId ? primary.colorName : p.yarnColor,
+          secondaryYarn: payload.secondaryYarn === null ? undefined : (payload.secondaryYarn ?? p.secondaryYarn),
+          yarnBlendSummary: payload.yarnBlendSummary,
+        };
+      }),
+    }));
+  };
+
+  const handleApplyGauge = (
+    projectId: string,
+    targetRows: number,
+    gaugeStitches10cm: number,
+    gaugeRows10cm: number
+  ) => {
     setState((prev) => ({
       ...prev,
       projects: prev.projects.map((p) =>
-        p.id === projectId ? { ...p, estimatedGrams: grams, estimatedMeters: meters } : p
+        p.id === projectId
+          ? { ...p, targetRows, gaugeStitches10cm, gaugeRows10cm }
+          : p
       ),
     }));
+  };
+
+  const handleCloudSignIn = async () => {
+    try {
+      await signInWithGoogleCloud();
+      showNotice('Аккаунт Google подключён');
+    } catch {
+      showNotice('Вход через Google отменён или недоступен');
+    }
+  };
+
+  const handleCloudSignOut = async () => {
+    try {
+      await signOutGoogleCloud();
+      showNotice('Облачная синхронизация отключена');
+    } catch {
+      showNotice('Не удалось выйти из аккаунта Google');
+    }
+  };
+
+  const handleCloudSyncNow = async () => {
+    if (!cloudUser) return;
+    setCloudStatus('syncing');
+    setCloudError(null);
+    const ts = Date.now();
+    lastPushedTsRef.current = ts;
+    try {
+      await pushCloudState(cloudUser.uid, stateRef.current, ts);
+      cloudInitializedRef.current = true;
+      setCloudLastSyncAt(ts);
+      setCloudStatus('synced');
+      showNotice('Данные сохранены в облако');
+    } catch {
+      setCloudError('Не удалось сохранить в облако');
+      setCloudStatus('error');
+      showNotice('Не удалось сохранить в облако');
+    }
+  };
+
+  const handleCloudPullNow = async () => {
+    if (!cloudUser) return;
+    setCloudStatus('syncing');
+    setCloudError(null);
+    try {
+      const snap = await pullCloudState(cloudUser.uid);
+      if (!snap || !snap.appData) {
+        setCloudStatus('synced');
+        showNotice('В облаке пока нет сохранённых данных');
+        return;
+      }
+      lastPushedTsRef.current = snap.clientUpdatedAt;
+      isApplyingRemoteRef.current = true;
+      setState((prev) => ({
+        ...prev,
+        ...snap.appData,
+        yarnStash: snap.appData.yarnStash ?? prev.yarnStash,
+        customCharts: snap.appData.customCharts ?? prev.customCharts,
+        pdfMetas: snap.appData.pdfMetas ?? prev.pdfMetas,
+      }));
+      cloudInitializedRef.current = true;
+      setCloudLastSyncAt(snap.clientUpdatedAt);
+      setCloudStatus('synced');
+      window.setTimeout(() => {
+        isApplyingRemoteRef.current = false;
+      }, 250);
+      showNotice('Данные загружены из облака');
+    } catch {
+      setCloudError('Не удалось загрузить из облака');
+      setCloudStatus('error');
+      showNotice('Не удалось загрузить из облака');
+    }
   };
 
   const handleSaveYarn = (item: YarnStashItem, isNew: boolean) => {
@@ -1045,7 +1214,7 @@ export default function App() {
                 >
                   <PetPortrait
                     species={pet.id}
-                    equippedAccessories={[]}
+                    stageOverride="experienced"
                     size="sm"
                     className="!w-10 !h-10 !rounded-lg"
                   />
@@ -1102,13 +1271,9 @@ export default function App() {
             state={state}
             onSelectSpecies={handleSelectSpecies}
             onRenamePet={(name) => setState((prev) => ({ ...prev, pet: { ...prev.pet, name } }))}
-            onBuyOrEquipAccessory={handleBuyOrEquipAccessory}
-            onBuyOrEquipCostume={handleBuyOrEquipCostume}
             onBuyOrSelectFrame={handleBuyOrSelectFrame}
             onBuySpecies={handleBuySpecies}
             onTakeBreak={handleTakeBreak}
-            onUpdateRoom={handleUpdateRoom}
-            onResetRoom={handleResetRoom}
             onFinishYarnGame={handleFinishYarnGame}
           />
         )}
@@ -1126,6 +1291,7 @@ export default function App() {
             }}
             onSetProjectStatus={handleSetProjectStatus}
             onApplyYarnEstimate={handleApplyYarnEstimate}
+            onApplyGauge={handleApplyGauge}
             onSaveYarn={handleSaveYarn}
             onDeleteYarn={handleDeleteYarn}
             onAdjustYarnUsed={handleAdjustYarnUsed}
@@ -1171,6 +1337,22 @@ export default function App() {
           <SettingsView
             state={state}
             profileName={activeProfile.name}
+            cloudUser={
+              cloudUser
+                ? {
+                    displayName: cloudUser.displayName ?? cloudUser.email ?? 'Google',
+                    email: cloudUser.email ?? '',
+                    photoURL: cloudUser.photoURL,
+                  }
+                : null
+            }
+            cloudStatus={cloudStatus}
+            cloudLastSyncAt={cloudLastSyncAt}
+            cloudError={cloudError}
+            onCloudSignIn={handleCloudSignIn}
+            onCloudSignOut={handleCloudSignOut}
+            onCloudSyncNow={handleCloudSyncNow}
+            onCloudPullNow={handleCloudPullNow}
             onLogoutProfile={handleLogoutProfile}
             onToggleTheme={handleToggleTheme}
             onToggleHaptics={() =>
@@ -1226,6 +1408,67 @@ export default function App() {
                 className="w-full min-h-[42px] rounded-xl border border-hairline text-xs font-medium text-ink-muted hover:bg-surface-muted cursor-pointer"
               >
                 Пропустить на этот раз
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cloudConflict && cloudUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-hairline bg-surface p-6 text-center shadow-xl space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-full bg-sage-soft flex items-center justify-center text-sage">
+              <Cloud className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-display text-xl font-semibold text-ink">
+                В облаке найдены данные
+              </h3>
+              <p className="mt-2 text-sm text-ink-muted leading-relaxed">
+                Сохранение с устройства {cloudConflict.deviceLabel} (
+                {new Date(cloudConflict.clientUpdatedAt).toLocaleString('ru-RU', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                ). Выберите, какую копию оставить.
+              </p>
+            </div>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  lastPushedTsRef.current = cloudConflict.clientUpdatedAt;
+                  isApplyingRemoteRef.current = true;
+                  setState((prev) => ({
+                    ...prev,
+                    ...cloudConflict.appData,
+                    yarnStash: cloudConflict.appData.yarnStash ?? prev.yarnStash,
+                    customCharts: cloudConflict.appData.customCharts ?? prev.customCharts,
+                    pdfMetas: cloudConflict.appData.pdfMetas ?? prev.pdfMetas,
+                  }));
+                  setCloudLastSyncAt(cloudConflict.clientUpdatedAt);
+                  setCloudConflict(null);
+                  cloudInitializedRef.current = true;
+                  window.setTimeout(() => {
+                    isApplyingRemoteRef.current = false;
+                  }, 250);
+                  showNotice('Данные загружены из облака');
+                }}
+                className="w-full min-h-[46px] rounded-xl bg-sage text-white text-sm font-semibold hover:bg-sage-hover cursor-pointer"
+              >
+                Загрузить из облака
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCloudConflict(null);
+                  void handleCloudSyncNow();
+                }}
+                className="w-full min-h-[42px] rounded-xl border border-hairline text-xs font-medium text-ink hover:bg-surface-muted cursor-pointer"
+              >
+                Заменить облако текущими данными
               </button>
             </div>
           </div>

@@ -1,42 +1,65 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Calculator,
   Camera,
   CheckCircle2,
   Download,
   Edit3,
   FileText,
+  Minus,
   Plus,
+  Ruler,
   Trash2,
   X,
 } from 'lucide-react';
 import {
-  estimateYarn,
+  AgeGroup,
+  detectYarnWeightByMeters,
+  estimateYarnDetailed,
   FRAME_CATALOG,
-  GARMENT_SIZES,
+  getDefaultSizePreset,
   PET_CATALOG,
+  PROJECT_SIZING,
   PROJECT_TYPES,
+  RARITY_META,
   YARN_WEIGHTS,
 } from '../data/catalog';
 import { compressImageFile, getPhoto, savePhoto } from '../storage/idb';
 import { formatDateKey } from '../storage/storage';
 import {
   AppState,
-  GarmentSize,
   Project,
   ProjectStatus,
   ProjectType,
+  ProjectYarnSlot,
   WallFrame,
   YarnStashItem,
-  YarnWeight,
 } from '../types/knitpet';
+import { FrameArtImage } from './FrameArtImage';
+import { GaugeCalculator } from './GaugeCalculator';
 import { MiniMarkdown } from './MiniMarkdown';
+import {
+  createYarnMeterageValue,
+  resolveMetersPer100g,
+  YarnMeterageInput,
+  YarnMeterageValue,
+} from './YarnMeterageInput';
 import { YarnStashView } from './YarnStashView';
 import {
   exportProjectPng,
   getProjectSessionStats,
   pluralEvenings,
 } from '../utils/exportCards';
+
+export interface YarnEstimatePayload {
+  grams: number;
+  meters: number;
+  plannedSkeins?: number;
+  primaryYarn?: ProjectYarnSlot;
+  secondaryYarn?: ProjectYarnSlot | null;
+  yarnBlendSummary?: string;
+}
 
 interface ProjectsViewProps {
   state: AppState;
@@ -50,7 +73,13 @@ interface ProjectsViewProps {
     status: ProjectStatus,
     deduction?: { stashItemId?: string; skeins?: number; returnToStash?: boolean }
   ) => void;
-  onApplyYarnEstimate: (projectId: string, grams: number, meters: number) => void;
+  onApplyYarnEstimate: (projectId: string, payload: YarnEstimatePayload) => void;
+  onApplyGauge: (
+    projectId: string,
+    targetRows: number,
+    gaugeStitches10cm: number,
+    gaugeRows10cm: number
+  ) => void;
   onSaveYarn: (item: YarnStashItem, isNew: boolean) => void;
   onDeleteYarn: (id: string) => void;
   onAdjustYarnUsed: (id: string, deltaUsed: number) => void;
@@ -121,6 +150,7 @@ export function ProjectsView({
   onSelectProjectAndCount,
   onSetProjectStatus,
   onApplyYarnEstimate,
+  onApplyGauge,
   onSaveYarn,
   onDeleteYarn,
   onAdjustYarnUsed,
@@ -130,6 +160,7 @@ export function ProjectsView({
   onNotify,
 }: ProjectsViewProps) {
   const [subTab, setSubTab] = useState<'list' | 'stash' | 'calc' | 'wall'>('list');
+  const [calcMode, setCalcMode] = useState<'yarn' | 'gauge'>('yarn');
   const [statusFilter, setStatusFilter] = useState<'all' | ProjectStatus>('all');
   const [editing, setEditing] = useState<Project | null>(null);
   const [isNewModal, setIsNewModal] = useState(false);
@@ -140,11 +171,195 @@ export function ProjectsView({
   const [finishYarnId, setFinishYarnId] = useState('');
   const [finishSkeins, setFinishSkeins] = useState('1');
 
-  const [calcType, setCalcType] = useState<ProjectType>(activeProject?.type ?? 'sweater');
-  const [calcSize, setCalcSize] = useState<GarmentSize>('m');
+  const initialCalcType: ProjectType = activeProject?.type ?? 'sweater';
+  const initialCalcPreset = getDefaultSizePreset(initialCalcType, 'adult');
+  const [calcType, setCalcType] = useState<ProjectType>(initialCalcType);
+  const [calcAgeGroup, setCalcAgeGroup] = useState<AgeGroup>('adult');
+  const [calcPresetId, setCalcPresetId] = useState<string>(initialCalcPreset.id);
+  const [calcPrimaryCm, setCalcPrimaryCm] = useState<string>(String(initialCalcPreset.primaryCm));
+  const [calcSecondaryCm, setCalcSecondaryCm] = useState<string>(String(initialCalcPreset.secondaryCm));
   const [calcNeedle, setCalcNeedle] = useState<number>(activeProject?.needleSize ?? 4.0);
-  const [calcWeight, setCalcWeight] = useState<YarnWeight>('dk');
-  const calcResult = estimateYarn(calcType, calcSize, calcNeedle, calcWeight);
+  const [calcFirstStashId, setCalcFirstStashId] = useState<string>('');
+  const [calcFirstYarn, setCalcFirstYarn] = useState<YarnMeterageValue>(() =>
+    createYarnMeterageValue('dk', 'per100g', 50)
+  );
+  const [calcStrands, setCalcStrands] = useState<number>(1);
+  const [calcSameYarn, setCalcSameYarn] = useState<boolean>(true);
+  const [calcSecondStashId, setCalcSecondStashId] = useState<string>('');
+  const [calcSecondYarn, setCalcSecondYarn] = useState<YarnMeterageValue>(() =>
+    createYarnMeterageValue('lace', 'per100g', 50)
+  );
+  const [calcSecondStrands, setCalcSecondStrands] = useState<number>(1);
+
+  const stashList = state.yarnStash ?? [];
+  const firstStashItem = calcFirstStashId
+    ? stashList.find((y) => y.id === calcFirstStashId) ?? null
+    : null;
+  const secondStashItem = calcSecondStashId
+    ? stashList.find((y) => y.id === calcSecondStashId) ?? null
+    : null;
+
+  const handleSelectStashForCalc = (slot: 1 | 2, stashId: string) => {
+    if (slot === 1) {
+      setCalcFirstStashId(stashId);
+    } else {
+      setCalcSecondStashId(stashId);
+    }
+    const found = stashList.find((y) => y.id === stashId);
+    if (!found) return;
+    const detected =
+      found.gramsPerSkein > 0 && found.metersPerSkein > 0
+        ? detectYarnWeightByMeters((found.metersPerSkein / found.gramsPerSkein) * 100)
+        : found.weight;
+    const nextVal: YarnMeterageValue = {
+      ...createYarnMeterageValue(found.weight, 'perSkein', found.gramsPerSkein, found.metersPerSkein),
+      weightManual: found.weight !== detected,
+    };
+    if (slot === 1) {
+      setCalcFirstYarn(nextVal);
+    } else {
+      setCalcSecondYarn(nextVal);
+    }
+  };
+
+  const maxSecondStrands = Math.max(1, calcStrands - 1);
+  const effectiveSecondStrands = Math.min(maxSecondStrands, Math.max(1, calcSecondStrands));
+  const effectiveFirstStrands = Math.max(1, calcStrands - effectiveSecondStrands);
+  const effectiveFirstMeters = resolveMetersPer100g(calcFirstYarn);
+  const effectiveSecondMeters = resolveMetersPer100g(calcSecondYarn);
+
+  const isMixedMode = calcStrands >= 2 && !calcSameYarn;
+
+  const sizingConfig = PROJECT_SIZING[calcType];
+  const agePresets = sizingConfig.presets[calcAgeGroup];
+  const activePreset =
+    agePresets.find((p) => p.id === calcPresetId) ?? getDefaultSizePreset(calcType, calcAgeGroup);
+
+  const parsedPrimary = Number.parseFloat(calcPrimaryCm);
+  const parsedSecondary = Number.parseFloat(calcSecondaryCm);
+  const effectivePrimaryCm = Number.isFinite(parsedPrimary)
+    ? Math.min(sizingConfig.primaryMax, Math.max(sizingConfig.primaryMin, parsedPrimary))
+    : activePreset.primaryCm;
+  const effectiveSecondaryCm = Number.isFinite(parsedSecondary)
+    ? Math.min(sizingConfig.secondaryMax, Math.max(sizingConfig.secondaryMin, parsedSecondary))
+    : activePreset.secondaryCm;
+  const isCustomDimensions =
+    effectivePrimaryCm !== activePreset.primaryCm ||
+    effectiveSecondaryCm !== activePreset.secondaryCm;
+
+  const calcResult = estimateYarnDetailed(
+    calcType,
+    activePreset,
+    calcNeedle,
+    calcFirstYarn.weight,
+    effectivePrimaryCm,
+    effectiveSecondaryCm,
+    calcStrands,
+    isMixedMode
+      ? {
+          weight: calcSecondYarn.weight,
+          metersPer100g: effectiveSecondMeters,
+          strands: effectiveSecondStrands,
+        }
+      : undefined,
+    effectiveFirstMeters
+  );
+
+  const firstLabelGrams = Math.max(
+    1,
+    Math.round(Number.parseFloat(calcFirstYarn.gramsPerSkein) || firstStashItem?.gramsPerSkein || 50)
+  );
+  const secondLabelGrams = Math.max(
+    1,
+    Math.round(Number.parseFloat(calcSecondYarn.gramsPerSkein) || secondStashItem?.gramsPerSkein || 50)
+  );
+  const firstNeededGrams = isMixedMode ? calcResult.primaryBreakdown.grams : calcResult.grams;
+  const firstNeededSkeins = Math.max(1, Math.ceil(firstNeededGrams / firstLabelGrams));
+  const firstNeededSkeinsPerStrand = Math.max(
+    1,
+    Math.ceil(calcResult.gramsPerStrand / firstLabelGrams)
+  );
+  const secondNeededGrams = isMixedMode && calcResult.secondaryBreakdown
+    ? calcResult.secondaryBreakdown.grams
+    : 0;
+  const secondNeededSkeins = isMixedMode && calcResult.secondaryBreakdown
+    ? Math.max(1, Math.ceil(secondNeededGrams / secondLabelGrams))
+    : 0;
+
+  const formatSkeins = (n: number) =>
+    Number.isInteger(n) ? String(n) : n.toFixed(1).replace(/\.0$/, '');
+
+  const stockChecks = (() => {
+    const map = new Map<
+      string,
+      { item: YarnStashItem; neededSkeins: number; label: string }
+    >();
+    if (firstStashItem) {
+      map.set(firstStashItem.id, {
+        item: firstStashItem,
+        neededSkeins: firstNeededSkeins,
+        label: isMixedMode ? 'Пряжа 1' : firstStashItem.brand,
+      });
+    }
+    if (isMixedMode && secondStashItem) {
+      const existing = map.get(secondStashItem.id);
+      if (existing) {
+        map.set(secondStashItem.id, {
+          item: secondStashItem,
+          neededSkeins: existing.neededSkeins + secondNeededSkeins,
+          label: `${secondStashItem.brand} (обе нити)`,
+        });
+      } else {
+        map.set(secondStashItem.id, {
+          item: secondStashItem,
+          neededSkeins: secondNeededSkeins,
+          label: 'Пряжа 2',
+        });
+      }
+    }
+    return Array.from(map.values()).map(({ item, neededSkeins, label }) => {
+      const available = Math.max(0, Math.round((item.skeinsTotal - item.skeinsUsed) * 10) / 10);
+      const diff = Math.round((available - neededSkeins) * 10) / 10;
+      const status: 'ok' | 'tight' | 'short' =
+        diff < 0 ? 'short' : diff < 1 ? 'tight' : 'ok';
+      return { item, neededSkeins, available, diff, status, label };
+    });
+  })();
+
+  const pluralStrands = (n: number) => {
+    if (n === 1) return 'нить';
+    if (n >= 2 && n <= 4) return 'нити';
+    return 'нитей';
+  };
+
+  const applyPresetSelection = (type: ProjectType, age: AgeGroup, presetId?: string) => {
+    const list = PROJECT_SIZING[type].presets[age];
+    const preset =
+      (presetId ? list.find((p) => p.id === presetId) : undefined) ??
+      getDefaultSizePreset(type, age);
+    setCalcPresetId(preset.id);
+    setCalcPrimaryCm(String(preset.primaryCm));
+    setCalcSecondaryCm(String(preset.secondaryCm));
+  };
+
+  const handleCalcTypeChange = (nextType: ProjectType) => {
+    setCalcType(nextType);
+    applyPresetSelection(nextType, calcAgeGroup);
+  };
+
+  const handleCalcAgeChange = (nextAge: AgeGroup) => {
+    setCalcAgeGroup(nextAge);
+    applyPresetSelection(calcType, nextAge);
+  };
+
+  const handleCalcPresetChange = (nextPresetId: string) => {
+    applyPresetSelection(calcType, calcAgeGroup, nextPresetId);
+  };
+
+  const handleResetDimensions = () => {
+    setCalcPrimaryCm(String(activePreset.primaryCm));
+    setCalcSecondaryCm(String(activePreset.secondaryCm));
+  };
 
   useEffect(() => {
     if (openCreateModalSignal > 0) {
@@ -476,6 +691,24 @@ export function ProjectsView({
                               : ''}
                         </p>
                       )}
+                      {project.secondaryYarn && (
+                        <p>
+                          Пряжа 2: <span className="text-ink">{project.secondaryYarn.brand}</span>
+                          {project.secondaryYarn.colorName ? ` (${project.secondaryYarn.colorName})` : ''}
+                          {project.secondaryYarn.plannedSkeins
+                            ? ` · план ${project.secondaryYarn.plannedSkeins} мот.`
+                            : ''}
+                          {` · ${project.secondaryYarn.strands} ${pluralStrands(project.secondaryYarn.strands)}`}
+                        </p>
+                      )}
+                      {project.yarnBlendSummary && (
+                        <p className="text-[11px] text-sage">{project.yarnBlendSummary}</p>
+                      )}
+                      {project.gaugeStitches10cm && project.gaugeRows10cm && (
+                        <p className="tabular-nums">
+                          Плотность: <span className="text-ink">{project.gaugeStitches10cm} п. × {project.gaugeRows10cm} р.</span> / 10 см
+                        </p>
+                      )}
                       {project.story?.recipient && (
                         <p>
                           Для кого: <span className="text-ink">{project.story.recipient}</span>
@@ -620,6 +853,37 @@ export function ProjectsView({
       )}
 
       {subTab === 'calc' && (
+        <div className="space-y-5">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-surface-muted border border-hairline">
+            <button
+              type="button"
+              onClick={() => setCalcMode('yarn')}
+              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                calcMode === 'yarn' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Calculator className="w-4 h-4" />
+              Расход пряжи
+            </button>
+            <button
+              type="button"
+              onClick={() => setCalcMode('gauge')}
+              className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-lg text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                calcMode === 'gauge' ? 'bg-surface text-ink shadow-xs' : 'text-ink-muted hover:text-ink'
+              }`}
+            >
+              <Ruler className="w-4 h-4" />
+              Плотность 10×10 см
+            </button>
+          </div>
+
+          {calcMode === 'gauge' ? (
+            <GaugeCalculator
+              activeProject={activeProject}
+              onApplyGauge={onApplyGauge}
+              onNotify={onNotify}
+            />
+          ) : (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 rounded-2xl border border-hairline bg-surface p-6 space-y-5">
             <div>
@@ -637,7 +901,7 @@ export function ProjectsView({
                 <span className="text-xs font-medium text-ink-muted">Тип изделия</span>
                 <select
                   value={calcType}
-                  onChange={(e) => setCalcType(e.target.value as ProjectType)}
+                  onChange={(e) => handleCalcTypeChange(e.target.value as ProjectType)}
                   className="mt-1.5 w-full min-h-[44px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink cursor-pointer"
                 >
                   {Object.entries(PROJECT_TYPES).map(([k, info]) => (
@@ -648,95 +912,540 @@ export function ProjectsView({
                 </select>
               </label>
 
-              <label className="block">
-                <span className="text-xs font-medium text-ink-muted">Размер</span>
+              <div>
+                <span className="block text-xs font-medium text-ink-muted">Возрастная группа</span>
+                <div className="mt-1.5 grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted border border-hairline">
+                  {(
+                    [
+                      ['adult', 'Взрослый'],
+                      ['child', 'Детский'],
+                    ] as const
+                  ).map(([key, label]) => {
+                    const active = calcAgeGroup === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => handleCalcAgeChange(key)}
+                        aria-pressed={active}
+                        className={`min-h-[36px] rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-surface text-ink shadow-xs'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="block sm:col-span-2">
+                <span className="text-xs font-medium text-ink-muted">
+                  {sizingConfig.sizeFieldLabel}
+                </span>
                 <select
-                  value={calcSize}
-                  onChange={(e) => setCalcSize(e.target.value as GarmentSize)}
+                  value={activePreset.id}
+                  onChange={(e) => handleCalcPresetChange(e.target.value)}
                   className="mt-1.5 w-full min-h-[44px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink cursor-pointer"
                 >
-                  {Object.entries(GARMENT_SIZES).map(([k, info]) => (
-                    <option key={k} value={k}>
-                      {info.label}
+                  {agePresets.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label}
                     </option>
                   ))}
                 </select>
               </label>
 
-              <label className="block">
-                <span className="text-xs font-medium text-ink-muted">Толщина пряжи</span>
-                <select
-                  value={calcWeight}
-                  onChange={(e) => setCalcWeight(e.target.value as YarnWeight)}
-                  className="mt-1.5 w-full min-h-[44px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink cursor-pointer"
-                >
-                  {Object.entries(YARN_WEIGHTS).map(([k, info]) => (
-                    <option key={k} value={k}>
-                      {info.label} (~{info.metersPer100g} м/100 г)
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="sm:col-span-2 rounded-xl border border-hairline bg-surface-alt/60 p-4 space-y-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-xs font-medium text-ink">
+                    Уточнить размеры в см (необязательно)
+                  </span>
+                  {isCustomDimensions && (
+                    <button
+                      type="button"
+                      onClick={handleResetDimensions}
+                      className="text-xs font-medium text-sage hover:underline cursor-pointer"
+                    >
+                      Сбросить к стандарту
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="text-xs text-ink-muted">
+                      {sizingConfig.primaryLabel}
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={sizingConfig.primaryMin}
+                      max={sizingConfig.primaryMax}
+                      value={calcPrimaryCm}
+                      onChange={(e) => setCalcPrimaryCm(e.target.value)}
+                      className="mt-1 w-full min-h-[44px] px-3 rounded-xl border border-hairline bg-surface text-sm text-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-sage/30"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs text-ink-muted">
+                      {sizingConfig.secondaryLabel}
+                    </span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={sizingConfig.secondaryMin}
+                      max={sizingConfig.secondaryMax}
+                      value={calcSecondaryCm}
+                      onChange={(e) => setCalcSecondaryCm(e.target.value)}
+                      className="mt-1 w-full min-h-[44px] px-3 rounded-xl border border-hairline bg-surface text-sm text-ink tabular-nums focus:outline-none focus:ring-2 focus:ring-sage/30"
+                    />
+                  </label>
+                </div>
+              </div>
 
-              <label className="block">
+              <div className="sm:col-span-2 space-y-2.5">
+                {stashList.length > 0 && (
+                  <label className="block">
+                    <span className="text-xs font-medium text-ink-muted">
+                      Подставить основную пряжу со склада
+                    </span>
+                    <select
+                      value={calcFirstStashId}
+                      onChange={(e) => handleSelectStashForCalc(1, e.target.value)}
+                      className="mt-1 w-full min-h-[42px] px-3 rounded-xl border border-hairline bg-surface-alt text-sm text-ink cursor-pointer"
+                    >
+                      <option value="">Свои параметры (без привязки к складу)</option>
+                      {stashList.map((y) => {
+                        const left = Math.max(0, Math.round((y.skeinsTotal - y.skeinsUsed) * 10) / 10);
+                        return (
+                          <option key={y.id} value={y.id}>
+                            {y.brand}{y.colorName ? ` (${y.colorName})` : ''} · {y.metersPerSkein} м/{y.gramsPerSkein} г · ост. {formatSkeins(left)} мот.
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                )}
+                <YarnMeterageInput
+                  title="Основная пряжа"
+                  value={calcFirstYarn}
+                  onChange={setCalcFirstYarn}
+                  syncMetersOnManualWeight
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <span className="block text-xs font-medium text-ink-muted">
+                  Количество нитей
+                </span>
+                <div className="mt-1.5 flex items-center justify-between gap-2 p-1 rounded-xl border border-hairline bg-surface-alt">
+                  <button
+                    type="button"
+                    aria-label="Уменьшить количество нитей"
+                    disabled={calcStrands <= 1}
+                    onClick={() => setCalcStrands((prev) => Math.max(1, prev - 1))}
+                    className="w-10 h-10 rounded-lg border border-hairline bg-surface text-ink flex items-center justify-center hover:bg-surface-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </button>
+                  <span className="text-sm font-semibold text-ink tabular-nums whitespace-nowrap">
+                    {calcStrands} {pluralStrands(calcStrands)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Увеличить количество нитей"
+                    disabled={calcStrands >= 8}
+                    onClick={() => setCalcStrands((prev) => Math.min(8, prev + 1))}
+                    className="w-10 h-10 rounded-lg border border-hairline bg-surface text-ink flex items-center justify-center hover:bg-surface-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </button>
+                </div>
+                {calcStrands > 1 && (
+                  <span className="mt-1.5 block text-[11px] text-sage tabular-nums">
+                    В {calcStrands} {pluralStrands(calcStrands)}: ~{calcResult.combinedYarn.effectiveMetersPer100g} м / 100 г · ближе к «{calcResult.combinedYarn.matchedInfo.label}» · спицы {calcResult.combinedYarn.matchedInfo.needleRange}
+                  </span>
+                )}
+              </div>
+
+              <div className="sm:col-span-2 space-y-3">
+                <label
+                  className={`flex items-center gap-3 min-h-[44px] px-3.5 py-2.5 rounded-xl border border-hairline bg-surface-alt/70 transition-opacity ${
+                    calcStrands < 2 ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-sage/50'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={calcSameYarn}
+                    disabled={calcStrands < 2}
+                    onChange={(e) => setCalcSameYarn(e.target.checked)}
+                    className="w-4 h-4 rounded accent-sage cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  />
+                  <span className="text-sm text-ink">
+                    Используется одинаковая пряжа
+                  </span>
+                  {calcStrands < 2 && (
+                    <span className="ml-auto text-[11px] text-ink-muted whitespace-nowrap">
+                      Доступно от 2 нитей
+                    </span>
+                  )}
+                </label>
+
+                {isMixedMode && (
+                  <div className="rounded-xl border border-hairline bg-surface-alt/60 p-4 space-y-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-xs font-semibold text-ink">
+                        Параметры второй пряжи
+                      </span>
+                      <span className="text-[11px] text-ink-muted tabular-nums">
+                        Пряжа 1: {effectiveFirstStrands} · Пряжа 2: {effectiveSecondStrands} (всего {calcStrands})
+                      </span>
+                    </div>
+
+                    {stashList.length > 0 && (
+                      <label className="block">
+                        <span className="text-xs text-ink-muted">
+                          Подставить вторую пряжу со склада
+                        </span>
+                        <select
+                          value={calcSecondStashId}
+                          onChange={(e) => handleSelectStashForCalc(2, e.target.value)}
+                          className="mt-1 w-full min-h-[42px] px-3 rounded-xl border border-hairline bg-surface text-sm text-ink cursor-pointer"
+                        >
+                          <option value="">Свои параметры (без привязки к складу)</option>
+                          {stashList.map((y) => {
+                            const left = Math.max(0, Math.round((y.skeinsTotal - y.skeinsUsed) * 10) / 10);
+                            return (
+                              <option key={y.id} value={y.id}>
+                                {y.brand}{y.colorName ? ` (${y.colorName})` : ''} · {y.metersPerSkein} м/{y.gramsPerSkein} г · ост. {formatSkeins(left)} мот.
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </label>
+                    )}
+
+                    <YarnMeterageInput
+                      title="Метраж и толщина"
+                      value={calcSecondYarn}
+                      onChange={setCalcSecondYarn}
+                      syncMetersOnManualWeight
+                      variant="plain"
+                      showWeightMeta={false}
+                    />
+
+                    <div>
+                      <span className="block text-xs text-ink-muted">Нитей второй пряжи</span>
+                      <div className="mt-1 flex items-center justify-between gap-2 p-1 rounded-xl border border-hairline bg-surface">
+                        <button
+                          type="button"
+                          aria-label="Уменьшить число нитей второй пряжи"
+                          disabled={effectiveSecondStrands <= 1}
+                          onClick={() =>
+                            setCalcSecondStrands((prev) => Math.max(1, prev - 1))
+                          }
+                          className="w-10 h-10 rounded-lg border border-hairline bg-surface-alt text-ink flex items-center justify-center hover:bg-surface-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                        >
+                          <Minus className="w-4 h-4" />
+                        </button>
+                        <span className="text-sm font-semibold text-ink tabular-nums whitespace-nowrap">
+                          {effectiveSecondStrands} {pluralStrands(effectiveSecondStrands)}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Увеличить число нитей второй пряжи"
+                          disabled={effectiveSecondStrands >= maxSecondStrands}
+                          onClick={() =>
+                            setCalcSecondStrands((prev) =>
+                              Math.min(maxSecondStrands, prev + 1)
+                            )
+                          }
+                          className="w-10 h-10 rounded-lg border border-hairline bg-surface-alt text-ink flex items-center justify-center hover:bg-surface-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <label className="block sm:col-span-2">
                 <span className="text-xs font-medium text-ink-muted tabular-nums">
                   Номер спиц: {calcNeedle.toFixed(1)} мм
                 </span>
                 <input
                   type="range"
-                  min={2}
-                  max={10}
+                  min={1.5}
+                  max={15}
                   step={0.5}
                   value={calcNeedle}
                   onChange={(e) => setCalcNeedle(parseFloat(e.target.value))}
-                  className="mt-4 w-full accent-sage"
+                  className="mt-3 w-full accent-sage"
                 />
               </label>
             </div>
           </div>
 
           <div className="lg:col-span-5 rounded-2xl border border-hairline bg-surface p-6 space-y-5">
-            <h3 className="font-display text-xl font-semibold text-ink">Ориентировочный расход</h3>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="rounded-xl bg-sage-soft p-4">
-                <span className="text-xs text-sage font-medium">Вес</span>
-                <p className="mt-1 font-mono text-3xl font-semibold text-ink tabular-nums">
-                  {calcResult.grams} г
-                </p>
-              </div>
-              <div className="rounded-xl bg-amber-soft p-4">
-                <span className="text-xs text-amber-ink font-medium">Метраж</span>
-                <p className="mt-1 font-mono text-3xl font-semibold text-ink tabular-nums">
-                  {calcResult.meters} м
-                </p>
-              </div>
+            <div>
+              <h3 className="font-display text-xl font-semibold text-ink">
+                {calcResult.isMixed
+                  ? 'Общий итог (две пряжи)'
+                  : calcStrands > 1
+                    ? 'Расход на каждую нить'
+                    : 'Ориентировочный расход'}
+              </h3>
+              <p className="mt-1 text-xs text-ink-muted tabular-nums">
+                {PROJECT_TYPES[calcType].label} · {calcAgeGroup === 'adult' ? 'Взрослый' : 'Детский'} · {activePreset.label}
+                <span aria-hidden="true"> · </span>
+                {effectivePrimaryCm} × {effectiveSecondaryCm} см
+                {isCustomDimensions ? ' (вручную)' : ''}
+                {calcStrands > 1 && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span>
+                      {calcResult.isMixed
+                        ? `${effectiveFirstStrands} + ${effectiveSecondStrands} (всего ${calcStrands} ${pluralStrands(calcStrands)})`
+                        : `в ${calcStrands} ${pluralStrands(calcStrands)}`}
+                    </span>
+                  </>
+                )}
+              </p>
             </div>
 
-            <div className="space-y-1.5 text-sm text-ink-muted tabular-nums border-t border-hairline pt-4">
-              <p>
-                Стандартные мотки по 50 г:{' '}
-                <strong className="text-ink">{calcResult.skeins50g} шт.</strong>
-              </p>
-              <p>
-                Пасмы / мотки по 100 г:{' '}
-                <strong className="text-ink">{calcResult.skeins100g} шт.</strong>
-              </p>
-            </div>
+            {calcResult.isMixed && calcResult.secondaryBreakdown ? (
+              <>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="rounded-xl bg-sage-soft p-4">
+                    <span className="text-xs text-sage font-medium">Общий вес</span>
+                    <p className="mt-1 font-mono text-3xl font-semibold text-ink tabular-nums">
+                      {calcResult.grams} г
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-amber-soft p-4">
+                    <span className="text-xs text-amber-ink font-medium">Рабочая длина</span>
+                    <p className="mt-1 font-mono text-3xl font-semibold text-ink tabular-nums">
+                      {calcResult.workingMeters} м
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5 text-sm text-ink-muted tabular-nums border-t border-hairline pt-4">
+                  <p className="leading-relaxed">
+                    <strong className="text-ink">
+                      Пряжа 1 ({calcResult.primaryBreakdown.strands} {pluralStrands(calcResult.primaryBreakdown.strands)}):
+                    </strong>{' '}
+                    {calcResult.primaryBreakdown.grams} г · {calcResult.primaryBreakdown.meters} м ·{' '}
+                    <strong className="text-ink">
+                      {firstNeededSkeins} шт. ({firstLabelGrams} г)
+                    </strong>
+                    {firstLabelGrams !== 50 && firstLabelGrams !== 100
+                      ? ` · экв. ${calcResult.primaryBreakdown.skeins50g}×50г / ${calcResult.primaryBreakdown.skeins100g}×100г`
+                      : ''}
+                  </p>
+                  <p className="leading-relaxed">
+                    <strong className="text-ink">
+                      Пряжа 2 ({calcResult.secondaryBreakdown.strands} {pluralStrands(calcResult.secondaryBreakdown.strands)}, {calcResult.secondaryBreakdown.metersPer100g} м/100 г):
+                    </strong>{' '}
+                    {calcResult.secondaryBreakdown.grams} г · {calcResult.secondaryBreakdown.meters} м ·{' '}
+                    <strong className="text-ink">
+                      {secondNeededSkeins} шт. ({secondLabelGrams} г)
+                    </strong>
+                    {secondLabelGrams !== 50 && secondLabelGrams !== 100
+                      ? ` · экв. ${calcResult.secondaryBreakdown.skeins50g}×50г / ${calcResult.secondaryBreakdown.skeins100g}×100г`
+                      : ''}
+                  </p>
+                  <p className="pt-2 text-xs text-ink-muted border-t border-hairline/70">
+                    Суммарный метраж всех нитей:{' '}
+                    <strong className="text-ink">{calcResult.meters} м</strong>
+                  </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="rounded-xl bg-sage-soft p-4">
+                    <span className="text-xs text-sage font-medium">
+                      {calcStrands > 1 ? 'Вес (1 нить)' : 'Вес'}
+                    </span>
+                    <p className="mt-1 font-mono text-3xl font-semibold text-ink tabular-nums">
+                      {calcStrands > 1 ? calcResult.gramsPerStrand : calcResult.grams} г
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-amber-soft p-4">
+                    <span className="text-xs text-amber-ink font-medium">
+                      {calcStrands > 1 ? 'Метраж (1 нить)' : 'Метраж'}
+                    </span>
+                    <p className="mt-1 font-mono text-3xl font-semibold text-ink tabular-nums">
+                      {calcStrands > 1 ? calcResult.metersPerStrand : calcResult.meters} м
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 text-sm text-ink-muted tabular-nums border-t border-hairline pt-4">
+                  {(firstStashItem || firstLabelGrams !== 50) && (
+                    <p>
+                      Мотки по {firstLabelGrams} г{calcStrands > 1 ? ' (на 1 нить)' : ''}:{' '}
+                      <strong className="text-ink">
+                        {calcStrands > 1 ? firstNeededSkeinsPerStrand : firstNeededSkeins} шт.
+                      </strong>
+                      {calcStrands > 1 ? ` (всего ${firstNeededSkeins} шт.)` : ''}
+                    </p>
+                  )}
+                  <p>
+                    {calcStrands > 1 ? 'Мотки по 50 г (на 1 нить):' : 'Стандартные мотки по 50 г:'}{' '}
+                    <strong className="text-ink">
+                      {calcStrands > 1 ? calcResult.skeins50gPerStrand : calcResult.skeins50g} шт.
+                    </strong>
+                  </p>
+                  <p>
+                    {calcStrands > 1 ? 'Мотки по 100 г (на 1 нить):' : 'Пасмы / мотки по 100 г:'}{' '}
+                    <strong className="text-ink">
+                      {calcStrands > 1 ? calcResult.skeins100gPerStrand : calcResult.skeins100g} шт.
+                    </strong>
+                  </p>
+                  {calcStrands > 1 && (
+                    <p className="pt-2 text-xs text-ink-muted border-t border-hairline/70">
+                      Всего на {calcStrands} {pluralStrands(calcStrands)}:{' '}
+                      <strong className="text-ink">{calcResult.grams} г</strong> ·{' '}
+                      <strong className="text-ink">{calcResult.meters} м</strong>
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            {stockChecks.length > 0 && (
+              <div className="space-y-2 border-t border-hairline pt-4">
+                <span className="block text-xs font-semibold text-ink-muted">
+                  Проверка остатка на складе
+                </span>
+                {stockChecks.map((check) => (
+                  <div
+                    key={check.item.id}
+                    className={`rounded-xl px-3.5 py-2.5 text-xs flex items-start gap-2.5 border ${
+                      check.status === 'ok'
+                        ? 'bg-sage-soft/70 border-sage/25 text-ink'
+                        : check.status === 'tight'
+                          ? 'bg-amber-soft/70 border-amber/30 text-ink'
+                          : 'bg-rust/10 border-rust/30 text-ink'
+                    }`}
+                  >
+                    {check.status === 'ok' ? (
+                      <CheckCircle2 className="w-4 h-4 text-sage shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertTriangle
+                        className={`w-4 h-4 shrink-0 mt-0.5 ${
+                          check.status === 'tight' ? 'text-amber-ink' : 'text-rust'
+                        }`}
+                      />
+                    )}
+                    <div className="min-w-0 tabular-nums leading-relaxed">
+                      <span className="font-semibold">{check.label}: </span>
+                      {check.status === 'ok' && (
+                        <>
+                          хватает (в наличии {formatSkeins(check.available)} мот., останется{' '}
+                          {formatSkeins(check.diff)} мот.)
+                        </>
+                      )}
+                      {check.status === 'tight' && (
+                        <>
+                          впритык (нужно {check.neededSkeins} мот., в наличии{' '}
+                          {formatSkeins(check.available)} мот.)
+                        </>
+                      )}
+                      {check.status === 'short' && (
+                        <>
+                          не хватает {formatSkeins(Math.abs(check.diff))} мот. — в наличии{' '}
+                          {formatSkeins(check.available)} из {check.neededSkeins} мот.
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {activeProject && (
               <button
                 type="button"
                 onClick={() => {
-                  onApplyYarnEstimate(activeProject.id, calcResult.grams, calcResult.meters);
-                  onNotify(`Расчёт записан в «${activeProject.name}»`);
+                  const primaryBrand =
+                    firstStashItem?.brand ?? YARN_WEIGHTS[calcFirstYarn.weight].label;
+                  const primaryColor = firstStashItem?.colorName ?? '';
+                  const primarySlot: ProjectYarnSlot = {
+                    stashItemId: firstStashItem?.id,
+                    brand: primaryBrand,
+                    colorName: primaryColor,
+                    weight: calcFirstYarn.weight,
+                    metersPer100g: Math.round(effectiveFirstMeters),
+                    gramsPerSkein: firstLabelGrams,
+                    metersPerSkein: Math.max(
+                      1,
+                      Math.round((effectiveFirstMeters * firstLabelGrams) / 100)
+                    ),
+                    strands: isMixedMode ? effectiveFirstStrands : calcStrands,
+                    plannedSkeins: firstNeededSkeins,
+                    estimatedGrams: firstNeededGrams,
+                    estimatedMeters: isMixedMode
+                      ? calcResult.primaryBreakdown.meters
+                      : calcResult.meters,
+                  };
+                  const secondarySlot: ProjectYarnSlot | null =
+                    isMixedMode && calcResult.secondaryBreakdown
+                      ? {
+                          stashItemId: secondStashItem?.id,
+                          brand:
+                            secondStashItem?.brand ??
+                            YARN_WEIGHTS[calcSecondYarn.weight].label,
+                          colorName: secondStashItem?.colorName ?? '',
+                          weight: calcSecondYarn.weight,
+                          metersPer100g: Math.round(effectiveSecondMeters),
+                          gramsPerSkein: secondLabelGrams,
+                          metersPerSkein: Math.max(
+                            1,
+                            Math.round((effectiveSecondMeters * secondLabelGrams) / 100)
+                          ),
+                          strands: effectiveSecondStrands,
+                          plannedSkeins: secondNeededSkeins,
+                          estimatedGrams: calcResult.secondaryBreakdown.grams,
+                          estimatedMeters: calcResult.secondaryBreakdown.meters,
+                        }
+                      : null;
+                  const summary = secondarySlot
+                    ? `${primarySlot.strands} ${pluralStrands(primarySlot.strands)} ${primarySlot.brand} + ${secondarySlot.strands} ${pluralStrands(secondarySlot.strands)} ${secondarySlot.brand}`
+                    : calcStrands > 1
+                      ? `${calcStrands} ${pluralStrands(calcStrands)} (${Math.round(effectiveFirstMeters)} м/100 г)`
+                      : undefined;
+
+                  onApplyYarnEstimate(activeProject.id, {
+                    grams: calcResult.grams,
+                    meters: calcResult.meters,
+                    plannedSkeins: firstNeededSkeins,
+                    primaryYarn: primarySlot,
+                    secondaryYarn: secondarySlot,
+                    yarnBlendSummary: summary,
+                  });
+                  onNotify(
+                    secondarySlot
+                      ? `Расчёт и обе нити записаны в «${activeProject.name}»`
+                      : `Расчёт записан в «${activeProject.name}»`
+                  );
                 }}
                 className="w-full min-h-[46px] rounded-xl bg-sage text-white text-sm font-medium hover:bg-sage-hover transition-colors cursor-pointer"
               >
-                Записать в «{activeProject.name}»
+                {isMixedMode
+                  ? `Записать обе нити в «${activeProject.name}»`
+                  : `Записать в «${activeProject.name}»`}
               </button>
             )}
           </div>
         </section>
+          )}
+        </div>
       )}
 
       {/* WALL OF WORKS WITH PIECE STORY */}
@@ -748,7 +1457,12 @@ export function ProjectsView({
                 Стена готовых работ
               </h2>
               <p className="text-sm text-ink-muted mt-0.5">
-                Рамка: {activeFrame.name}. Каждая вещь хранит свою историю — для кого она связана и сколько вечеров провела на спицах.
+                Рамка: {activeFrame.name}
+                <span aria-hidden="true"> · </span>
+                <span className={`font-semibold ${RARITY_META[activeFrame.rarity].textClass}`}>
+                  {RARITY_META[activeFrame.rarity].labelFrame}
+                </span>
+                . Каждая вещь хранит свою историю — для кого она связана и сколько вечеров провела на спицах.
               </p>
             </div>
           </div>
@@ -770,16 +1484,45 @@ export function ProjectsView({
                 return (
                   <article
                     key={proj.id}
-                    className={`rounded-2xl p-4 flex flex-col justify-between transition-colors ${activeFrame.borderClass}`}
+                    className={`rounded-2xl p-4 flex flex-col justify-between transition-colors ${
+                      activeFrame.isPixar ? 'bg-surface border border-hairline shadow-xs' : activeFrame.borderClass
+                    }`}
                   >
                     <div>
-                      <div className="aspect-[4/3] w-full overflow-hidden rounded-xl">
-                        <ProjectPhotoThumb
-                          photoId={proj.coverPhotoId}
-                          alt={proj.name}
-                          className="w-full h-full"
-                        />
-                      </div>
+                      {activeFrame.image && activeFrame.windowInset ? (
+                        <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#F4F0E8]">
+                          <FrameArtImage
+                            frame={activeFrame}
+                            alt={`Рамка «${activeFrame.name}»`}
+                            showFallbackTitle={false}
+                            className="pointer-events-none absolute inset-0 w-full h-full object-cover"
+                          />
+                          <div
+                            className="absolute overflow-hidden shadow-inner bg-surface-muted"
+                            style={{
+                              top: activeFrame.windowInset.top,
+                              right: activeFrame.windowInset.right,
+                              bottom: activeFrame.windowInset.bottom,
+                              left: activeFrame.windowInset.left,
+                              borderRadius: activeFrame.windowInset.radius,
+                            }}
+                          >
+                            <ProjectPhotoThumb
+                              photoId={proj.coverPhotoId}
+                              alt={proj.name}
+                              className="w-full h-full"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="aspect-[4/3] w-full overflow-hidden rounded-xl">
+                          <ProjectPhotoThumb
+                            photoId={proj.coverPhotoId}
+                            alt={proj.name}
+                            className="w-full h-full"
+                          />
+                        </div>
+                      )}
 
                       <div className="mt-4 flex items-start justify-between gap-2">
                         <h3 className="font-display text-xl font-semibold text-ink leading-snug">

@@ -224,8 +224,7 @@ export function HomeView({
           <div className="w-28 sm:w-32 aspect-square shrink-0">
             <PetPortrait
               species={state.pet.species}
-              equippedAccessories={state.pet.equippedAccessories}
-              equippedCostume={state.pet.equippedCostume}
+              level={levelInfo.level}
               isKnitting={state.timer.isRunning}
               isDrowsy={drowsy}
               isTurtle={state.timer.turtleMode}
