@@ -82,7 +82,15 @@ function sanitizeAppStateForCloud(state: AppState): Record<string, unknown> {
     hapticsEnabled: Boolean(state.hapticsEnabled),
     notificationsEnabled: Boolean(state.notificationsEnabled),
     theme: state.theme === 'dark' ? 'dark' : 'light',
+    accentTheme: state.accentTheme ?? 'sage_classic',
+    customAccentHex:
+      typeof state.customAccentHex === 'string' && /^#[0-9a-fA-F]{6}$/.test(state.customAccentHex)
+        ? state.customAccentHex.toUpperCase()
+        : '#2D6A56',
   };
+  if (state.quests) {
+    raw.quests = state.quests;
+  }
   if (state.yarnGame) {
     raw.yarnGame = state.yarnGame;
   }

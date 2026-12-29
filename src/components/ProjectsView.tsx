@@ -19,6 +19,8 @@ import {
   estimateYarnDetailed,
   FRAME_CATALOG,
   getDefaultSizePreset,
+  getPetLevelInfo,
+  getPetStageVisual,
   PET_CATALOG,
   PROJECT_SIZING,
   PROJECT_TYPES,
@@ -529,13 +531,17 @@ export function ProjectsView({
     ctx.font = '500 22px system-ui, sans-serif';
     ctx.fillText(`Связано вместе с ${state.pet.name} · YarnMate`, 86, 1068);
 
-    const petMeta = PET_CATALOG.find((p) => p.id === state.pet.species) ?? PET_CATALOG[0];
+    const petLevel = getPetLevelInfo(state.totalRowsAllTime).level;
+    const petVisual = getPetStageVisual(
+      state.pet.species,
+      project.endPetLevel ?? petLevel
+    );
     const petImg = new Image();
     petImg.crossOrigin = 'anonymous';
     await new Promise<void>((res) => {
       petImg.onload = () => res();
       petImg.onerror = () => res();
-      petImg.src = petMeta.image;
+      petImg.src = petVisual.image;
     });
     if (petImg.complete && petImg.naturalWidth > 0) {
       ctx.save();

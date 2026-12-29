@@ -23,7 +23,8 @@ export function BottomNavBar({ activeTab, items, onSelectTab }: BottomNavBarProp
           const Icon = item.icon;
           const isActive =
             activeTab === item.id ||
-            (item.id === 'home' && (activeTab === 'stats' || activeTab === 'patterns')) ||
+            (item.id === 'home' &&
+              (activeTab === 'stats' || activeTab === 'patterns' || activeTab === 'quests')) ||
             (item.id === 'settings' && activeTab === 'about');
 
           return (

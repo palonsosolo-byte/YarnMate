@@ -1,11 +1,36 @@
-import { DAILY_CHALLENGE_POOL, getPetLevelInfo } from '../data/catalog';
 import {
+  EASY_DAILY_QUESTS,
+  getPetLevelInfo,
+  MEDIUM_DAILY_QUESTS,
+  QuestTemplate,
+  WEEKLY_QUESTS,
+} from '../data/catalog';
+import {
+  DEFAULT_ACCENT_THEME,
+  DEFAULT_CUSTOM_ACCENT_HEX,
+  normalizeHex,
+} from '../data/themes';
+import {
+  AccentThemeId,
   AppState,
   ChartCell,
   CustomChart,
   DailyChallengeRecord,
+  QuestRecord,
+  QuestSlotsState,
   YarnStashItem,
 } from '../types/knitpet';
+
+const VALID_ACCENT_THEMES: Set<AccentThemeId> = new Set([
+  'sage_classic',
+  'mint_sweater',
+  'cashmere_beige',
+  'dark_chocolate',
+  'lavender_blanket',
+  'nordic_denim',
+  'warm_terracotta',
+  'custom',
+]);
 
 export const STORAGE_KEY = 'knitpet_state_v1';
 
@@ -19,7 +44,7 @@ export function loadProfileState(profileId: string): AppState {
     if (!raw) return createResetState();
     const parsed = JSON.parse(raw) as Partial<AppState>;
     if (!parsed || !Array.isArray(parsed.projects)) return createResetState();
-    return { ...createResetState(), ...parsed };
+    return normalizeLoadedAppState(parsed, createResetState());
   } catch {
     return createResetState();
   }
@@ -127,11 +152,64 @@ export function calculateStreak(
   return streak;
 }
 
-export function pickDailyChallenge(dateKey: string): DailyChallengeRecord {
-  const hash = dateKey.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const item = DAILY_CHALLENGE_POOL[hash % DAILY_CHALLENGE_POOL.length];
+export function getWeekStart(date: Date = new Date()): Date {
+  const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const dayOffset = (copy.getDay() + 6) % 7; // Monday = 0, Sunday = 6
+  copy.setDate(copy.getDate() - dayOffset);
+  return copy;
+}
+
+export function getWeekKey(date: Date = new Date()): string {
+  return formatDateKey(getWeekStart(date));
+}
+
+export function getWeekDateKeys(date: Date = new Date()): string[] {
+  const start = getWeekStart(date);
+  const keys: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    keys.push(formatDateKey(d));
+  }
+  return keys;
+}
+
+export function countWeeklyActiveDays(
+  dailyRowsMap: Record<string, number>,
+  dailyMinutesMap: Record<string, number>,
+  date: Date = new Date()
+): number {
+  return getWeekDateKeys(date).filter(
+    (k) => (dailyRowsMap[k] ?? 0) > 0 || (dailyMinutesMap[k] ?? 0) > 0
+  ).length;
+}
+
+export function sumWeeklyMetric(
+  map: Record<string, number>,
+  date: Date = new Date()
+): number {
+  return getWeekDateKeys(date).reduce((sum, k) => sum + (map[k] ?? 0), 0);
+}
+
+function hashString(input: string): number {
+  let acc = 0;
+  for (let i = 0; i < input.length; i++) {
+    acc = (acc * 31 + input.charCodeAt(i)) >>> 0;
+  }
+  return acc;
+}
+
+export function pickQuestFromPool(
+  pool: QuestTemplate[],
+  periodKey: string,
+  salt: string
+): QuestRecord {
+  const idx = hashString(`${periodKey}:${salt}`) % pool.length;
+  const item = pool[idx];
   return {
-    date: dateKey,
+    periodKey,
+    period: item.period,
+    difficulty: item.difficulty,
     challengeId: item.id,
     title: item.title,
     description: item.description,
@@ -142,6 +220,121 @@ export function pickDailyChallenge(dateKey: string): DailyChallengeRecord {
     claimed: false,
     kind: item.kind,
   };
+}
+
+export function questToLegacyDailyChallenge(quest: QuestRecord): DailyChallengeRecord {
+  return {
+    date: quest.periodKey,
+    challengeId: quest.challengeId,
+    title: quest.title,
+    description: quest.description,
+    target: quest.target,
+    progress: quest.progress,
+    rewardCoins: quest.rewardCoins,
+    completed: quest.completed,
+    claimed: quest.claimed,
+    kind: quest.kind,
+  };
+}
+
+export function pickDailyChallenge(dateKey: string): DailyChallengeRecord {
+  return questToLegacyDailyChallenge(pickQuestFromPool(EASY_DAILY_QUESTS, dateKey, 'easy'));
+}
+
+export function pickQuestSlots(date: Date = new Date()): QuestSlotsState {
+  const todayKey = formatDateKey(date);
+  const weekKey = getWeekKey(date);
+  return {
+    easyDaily: pickQuestFromPool(EASY_DAILY_QUESTS, todayKey, 'easy'),
+    mediumDaily: pickQuestFromPool(MEDIUM_DAILY_QUESTS, todayKey, 'medium'),
+    weekly: pickQuestFromPool(WEEKLY_QUESTS, weekKey, 'weekly'),
+  };
+}
+
+export function syncQuestRecordWithActivity(
+  quest: QuestRecord,
+  dailyRowsMap: Record<string, number>,
+  dailyMinutesMap: Record<string, number>,
+  now: Date = new Date()
+): QuestRecord {
+  const todayKey = formatDateKey(now);
+  let computed = quest.progress;
+
+  if (quest.kind === 'streak_days') {
+    computed = Math.max(computed, calculateStreak(dailyRowsMap, dailyMinutesMap));
+  } else if (quest.kind === 'weekly_active_days') {
+    computed = Math.max(computed, countWeeklyActiveDays(dailyRowsMap, dailyMinutesMap, now));
+  } else if (quest.period === 'daily') {
+    if (quest.kind === 'rows') {
+      computed = Math.max(computed, dailyRowsMap[todayKey] ?? 0);
+    } else if (quest.kind === 'minutes') {
+      computed = Math.max(computed, dailyMinutesMap[todayKey] ?? 0);
+    }
+  } else if (quest.period === 'weekly') {
+    if (quest.kind === 'rows') {
+      computed = Math.max(computed, sumWeeklyMetric(dailyRowsMap, now));
+    } else if (quest.kind === 'minutes') {
+      computed = Math.max(computed, sumWeeklyMetric(dailyMinutesMap, now));
+    }
+  }
+
+  const completed = quest.completed || computed >= quest.target;
+  if (computed === quest.progress && completed === quest.completed) {
+    return quest;
+  }
+  return {
+    ...quest,
+    progress: computed,
+    completed,
+  };
+}
+
+export function syncQuestSlotsWithActivity(
+  quests: QuestSlotsState | undefined,
+  legacyDaily: DailyChallengeRecord | undefined,
+  dailyRowsMap: Record<string, number>,
+  dailyMinutesMap: Record<string, number>,
+  now: Date = new Date()
+): QuestSlotsState {
+  const todayKey = formatDateKey(now);
+  const weekKey = getWeekKey(now);
+  const fresh = pickQuestSlots(now);
+
+  let easyDaily =
+    quests?.easyDaily && quests.easyDaily.periodKey === todayKey
+      ? quests.easyDaily
+      : legacyDaily && legacyDaily.date === todayKey
+        ? {
+            periodKey: todayKey,
+            period: 'daily' as const,
+            difficulty: 'easy' as const,
+            challengeId: legacyDaily.challengeId,
+            title: legacyDaily.title,
+            description: legacyDaily.description,
+            target: legacyDaily.target,
+            progress: legacyDaily.progress,
+            rewardCoins: legacyDaily.rewardCoins,
+            completed: legacyDaily.completed,
+            claimed: legacyDaily.claimed,
+            kind: legacyDaily.kind,
+          }
+        : fresh.easyDaily;
+
+  let mediumDaily =
+    quests?.mediumDaily && quests.mediumDaily.periodKey === todayKey
+      ? quests.mediumDaily
+      : fresh.mediumDaily;
+
+  let weekly =
+    quests?.weekly && quests.weekly.periodKey === weekKey
+      ? quests.weekly
+      : fresh.weekly;
+
+  easyDaily = syncQuestRecordWithActivity(easyDaily, dailyRowsMap, dailyMinutesMap, now);
+  mediumDaily = syncQuestRecordWithActivity(mediumDaily, dailyRowsMap, dailyMinutesMap, now);
+  weekly = syncQuestRecordWithActivity(weekly, dailyRowsMap, dailyMinutesMap, now);
+
+  return { easyDaily, mediumDaily, weekly };
 }
 
 export function createSampleCustomChart(projectId: string | null): CustomChart {
@@ -377,7 +570,10 @@ export function createInitialState(): AppState {
       skippedBreaksStreak: 0,
       turtleMode: false,
     },
-    dailyChallenge: pickDailyChallenge(todayKey),
+    dailyChallenge: questToLegacyDailyChallenge(
+      syncQuestSlotsWithActivity(undefined, undefined, dailyRowsMap, dailyMinutesMap, today).easyDaily
+    ),
+    quests: syncQuestSlotsWithActivity(undefined, undefined, dailyRowsMap, dailyMinutesMap, today),
     pdfMetas: [],
     customCharts: [createSampleCustomChart(starterProjectId)],
     yarnStash: createSampleYarnStash(),
@@ -385,6 +581,8 @@ export function createInitialState(): AppState {
     hapticsEnabled: true,
     notificationsEnabled: false,
     theme: 'light',
+    accentTheme: DEFAULT_ACCENT_THEME,
+    customAccentHex: DEFAULT_CUSTOM_ACCENT_HEX,
   };
 }
 
@@ -428,6 +626,7 @@ export function createResetState(): AppState {
       turtleMode: false,
     },
     dailyChallenge: pickDailyChallenge(today),
+    quests: pickQuestSlots(new Date()),
     pdfMetas: [],
     customCharts: [],
     yarnStash: [],
@@ -435,6 +634,71 @@ export function createResetState(): AppState {
     hapticsEnabled: true,
     notificationsEnabled: false,
     theme: 'light',
+    accentTheme: DEFAULT_ACCENT_THEME,
+    customAccentHex: DEFAULT_CUSTOM_ACCENT_HEX,
+  };
+}
+
+export function normalizeLoadedAppState(
+  parsed: Partial<AppState>,
+  fallback: AppState
+): AppState {
+  const now = new Date();
+  const todayKey = formatDateKey(now);
+  const mergedPet = { ...fallback.pet, ...(parsed.pet ?? {}) };
+  const unlockedSet = new Set(mergedPet.unlockedSpecies);
+  unlockedSet.add('ninja_cat');
+  const unlockedFramesSet = new Set(mergedPet.unlockedFrames ?? []);
+  unlockedFramesSet.add('classic');
+  unlockedFramesSet.add('pixar_yarn');
+
+  const yarnGame =
+    parsed.yarnGame && typeof parsed.yarnGame.bestScore === 'number'
+      ? {
+          date: todayKey,
+          bonusCoinsToday:
+            parsed.yarnGame.date === todayKey
+              ? Math.max(0, parsed.yarnGame.bonusCoinsToday || 0)
+              : 0,
+          bestScore: Math.max(0, parsed.yarnGame.bestScore || 0),
+        }
+      : { date: todayKey, bonusCoinsToday: 0, bestScore: 0 };
+
+  const dailyRowsMap = parsed.dailyRowsMap ?? fallback.dailyRowsMap;
+  const dailyMinutesMap = parsed.dailyMinutesMap ?? fallback.dailyMinutesMap;
+  const quests = syncQuestSlotsWithActivity(
+    parsed.quests,
+    parsed.dailyChallenge,
+    dailyRowsMap,
+    dailyMinutesMap,
+    now
+  );
+
+  return {
+    ...fallback,
+    ...parsed,
+    pet: {
+      ...mergedPet,
+      unlockedSpecies: Array.from(unlockedSet),
+      unlockedFrames: Array.from(unlockedFramesSet),
+    },
+    yarnGame,
+    timer: { ...fallback.timer, ...(parsed.timer ?? {}) },
+    customCharts:
+      Array.isArray(parsed.customCharts) && parsed.customCharts.length > 0
+        ? parsed.customCharts
+        : fallback.customCharts,
+    yarnStash: Array.isArray(parsed.yarnStash)
+      ? parsed.yarnStash
+      : fallback.yarnStash,
+    theme: parsed.theme === 'dark' ? 'dark' : 'light',
+    accentTheme:
+      parsed.accentTheme && VALID_ACCENT_THEMES.has(parsed.accentTheme)
+        ? parsed.accentTheme
+        : DEFAULT_ACCENT_THEME,
+    customAccentHex: normalizeHex(parsed.customAccentHex),
+    quests,
+    dailyChallenge: questToLegacyDailyChallenge(quests.easyDaily),
   };
 }
 
@@ -446,52 +710,7 @@ export function loadState(): AppState {
     if (!parsed || !Array.isArray(parsed.projects)) {
       return createInitialState();
     }
-    const fallback = createInitialState();
-    const todayKey = formatDateKey();
-    const dailyChallenge =
-      parsed.dailyChallenge && parsed.dailyChallenge.date === todayKey
-        ? parsed.dailyChallenge
-        : pickDailyChallenge(todayKey);
-
-    const mergedPet = { ...fallback.pet, ...(parsed.pet ?? {}) };
-    const unlockedSet = new Set(mergedPet.unlockedSpecies);
-    unlockedSet.add('ninja_cat');
-    const unlockedFramesSet = new Set(mergedPet.unlockedFrames ?? []);
-    unlockedFramesSet.add('classic');
-    unlockedFramesSet.add('pixar_yarn');
-
-    const yarnGame =
-      parsed.yarnGame && typeof parsed.yarnGame.bestScore === 'number'
-        ? {
-            date: todayKey,
-            bonusCoinsToday:
-              parsed.yarnGame.date === todayKey
-                ? Math.max(0, parsed.yarnGame.bonusCoinsToday || 0)
-                : 0,
-            bestScore: Math.max(0, parsed.yarnGame.bestScore || 0),
-          }
-        : { date: todayKey, bonusCoinsToday: 0, bestScore: 0 };
-
-    return {
-      ...fallback,
-      ...parsed,
-      pet: {
-        ...mergedPet,
-        unlockedSpecies: Array.from(unlockedSet),
-        unlockedFrames: Array.from(unlockedFramesSet),
-      },
-      yarnGame,
-      timer: { ...fallback.timer, ...(parsed.timer ?? {}) },
-      customCharts:
-        Array.isArray(parsed.customCharts) && parsed.customCharts.length > 0
-          ? parsed.customCharts
-          : fallback.customCharts,
-      yarnStash: Array.isArray(parsed.yarnStash)
-        ? parsed.yarnStash
-        : fallback.yarnStash,
-      theme: parsed.theme === 'dark' ? 'dark' : 'light',
-      dailyChallenge,
-    };
+    return normalizeLoadedAppState(parsed, createInitialState());
   } catch {
     return createInitialState();
   }
@@ -524,18 +743,10 @@ export function parseImportedJson(text: string): AppState | null {
     if (!parsed || !Array.isArray(parsed.projects) || !parsed.pet) {
       return null;
     }
-    const fallback = createInitialState();
+    const normalized = normalizeLoadedAppState(parsed, createInitialState());
     return {
-      ...fallback,
-      ...parsed,
-      pet: { ...fallback.pet, ...parsed.pet },
-      timer: { ...fallback.timer, ...(parsed.timer ?? {}), isRunning: false, startedAt: null },
-      customCharts: Array.isArray(parsed.customCharts) ? parsed.customCharts : fallback.customCharts,
-      theme: parsed.theme === 'dark' ? 'dark' : 'light',
-      dailyChallenge:
-        parsed.dailyChallenge?.date === formatDateKey()
-          ? parsed.dailyChallenge
-          : pickDailyChallenge(formatDateKey()),
+      ...normalized,
+      timer: { ...normalized.timer, isRunning: false, startedAt: null },
     };
   } catch {
     return null;

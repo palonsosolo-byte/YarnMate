@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { PET_CATALOG, PROJECT_TYPES, YARN_WEIGHTS } from '../data/catalog';
+import {
+  getPetLevelInfo,
+  getPetStageVisual,
+  PET_CATALOG,
+  PROJECT_TYPES,
+  YARN_WEIGHTS,
+} from '../data/catalog';
 import { getPhoto } from '../storage/idb';
 import { formatDateKey } from '../storage/storage';
 import { AppState, Project } from '../types/knitpet';
@@ -44,6 +50,9 @@ function ProjectPrintPassport({ project, state }: { project: Project; state: App
   const linkedYarn = project.stashItemId
     ? state.yarnStash.find((y) => y.id === project.stashItemId)
     : undefined;
+  const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
+  const petLevelForVisual = project.endPetLevel ?? levelInfo.level;
+  const petVisual = getPetStageVisual(state.pet.species, petLevelForVisual);
   const petSpecies = PET_CATALOG.find((p) => p.id === state.pet.species)?.name ?? 'Спутник';
   const statusLabel =
     project.status === 'done'
@@ -113,20 +122,27 @@ function ProjectPrintPassport({ project, state }: { project: Project; state: App
             <span className="block text-[11px] text-[#5B6460]">{totalMinutes} мин.</span>
           )}
         </div>
-        <div className="rounded-lg border border-[#E3E0D8] p-3">
-          <span className="block text-[11px] text-[#5B6460]">Питомец</span>
-          <span className="block text-sm font-semibold mt-0.5">{state.pet.name}</span>
-          <span className="block text-[11px] text-[#5B6460]">
-            {petSpecies} · ур. {project.startPetLevel} → {project.endPetLevel ?? project.startPetLevel}
-          </span>
+        <div className="rounded-lg border border-[#E3E0D8] p-3 flex items-center gap-2.5">
+          <img
+            src={petVisual.image}
+            alt={`${state.pet.name} — ${petSpecies}`}
+            className="w-11 h-11 rounded-xl object-cover border border-[#E3E0D8] shrink-0"
+          />
+          <div className="min-w-0">
+            <span className="block text-[11px] text-[#5B6460]">Питомец</span>
+            <span className="block text-sm font-semibold mt-0.5 truncate">{state.pet.name}</span>
+            <span className="block text-[11px] text-[#5B6460] truncate">
+              {petSpecies} · ур. {project.startPetLevel} → {project.endPetLevel ?? levelInfo.level}
+            </span>
+          </div>
         </div>
       </section>
 
       <section className="rounded-lg border border-[#E3E0D8] p-4 space-y-1.5 text-sm">
-        <h2 className="font-display text-lg font-semibold text-[#1E2522]">Пряжа и расход</h2>
+        <h2 className="font-display text-lg font-semibold text-[#1E2522]">Пряжа, плотность и расход</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-[13px]">
           <p>
-            <span className="text-[#5B6460]">Марка:</span>{' '}
+            <span className="text-[#5B6460]">Основная пряжа:</span>{' '}
             <strong>{project.yarnBrand || linkedYarn?.brand || 'Не указана'}</strong>
           </p>
           <p>
@@ -145,6 +161,31 @@ function ProjectPrintPassport({ project, state }: { project: Project; state: App
                 {YARN_WEIGHTS[linkedYarn.weight].label}
               </p>
             </>
+          )}
+          {project.secondaryYarn && (
+            <p className="sm:col-span-2">
+              <span className="text-[#5B6460]">Вторая пряжа:</span>{' '}
+              <strong>{project.secondaryYarn.brand}</strong>
+              {project.secondaryYarn.colorName ? ` (${project.secondaryYarn.colorName})` : ''}
+              {` · ${project.secondaryYarn.strands} нит.`}
+              {project.secondaryYarn.plannedSkeins
+                ? ` · план ${fmtNum(project.secondaryYarn.plannedSkeins)} мот.`
+                : ''}
+            </p>
+          )}
+          {project.yarnBlendSummary && (
+            <p className="sm:col-span-2 text-[#2D6A56]">
+              <span className="text-[#5B6460]">Сложение нитей:</span>{' '}
+              {project.yarnBlendSummary}
+            </p>
+          )}
+          {project.gaugeStitches10cm && project.gaugeRows10cm && (
+            <p className="sm:col-span-2">
+              <span className="text-[#5B6460]">Плотность 10×10 см:</span>{' '}
+              <strong>
+                {project.gaugeStitches10cm} п. × {project.gaugeRows10cm} р.
+              </strong>
+            </p>
           )}
           <p>
             <span className="text-[#5B6460]">План по складу:</span>{' '}

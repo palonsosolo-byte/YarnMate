@@ -35,8 +35,8 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
   const highlights = [
     {
       icon: Layers,
-      title: 'Единый исходный код',
-      desc: 'Одно приложение на React, TypeScript и Tailwind CSS работает в браузере и устанавливается на Android и iOS как PWA.',
+      title: 'На компьютере и телефоне',
+      desc: 'Одно приложение на React и TypeScript устанавливается как отдельная программа на Windows, macOS, Linux, Android и iOS.',
     },
     {
       icon: WifiOff,
@@ -116,7 +116,7 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
       points: [
         '7 спутников (Котёнок, Сова, Дракончик, Кролик, Бегемот, Мышонок, Кот-ниндзя) с 4 уровнями редкости и 6 стадиями роста.',
         '7 декоративных рамок для стены работ и комнаты питомца с фильтрацией по редкости.',
-        'Мини-игра с клубком для заработка бонусных монет, ежедневные спокойные задания и награды за время вязания.',
+        'Мини-игра с клубком для заработка бонусных монет, 20 спокойных заданий (лёгкие, средние и еженедельные) и награды за время вязания.',
       ],
     },
     {
@@ -124,7 +124,7 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
       tab: 'stats' as TabId,
       title: 'Статистика, экспорт и резервные копии',
       points: [
-        'Дневники активности по рядам и минутам, история сессий и ежедневное задание.',
+        'Дневники активности по рядам и минутам, история сессий, серии дней и 3 одновременных задания на день и неделю.',
         'Экспорт карточек проектов, стены работ и описи склада пряжи в PNG и печать в PDF без сторонних сервисов.',
         'Полная резервная копия данных в JSON и опциональная облачная синхронизация через Google (Firebase).',
       ],
@@ -157,7 +157,7 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
           </div>
         </div>
 
-        <PWAInstallButton />
+        <PWAInstallButton showInstalledStatus />
       </header>
 
       {/* Ключевые особенности */}
@@ -258,22 +258,22 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
         </div>
       </section>
 
-      {/* Инструкция запуска на Android и в браузере */}
+      {/* Инструкция установки на компьютер и телефон */}
       <section className="rounded-[24px] bg-md-container-low border border-md-outline-variant/60 p-6 space-y-4">
         <h2 className="font-display text-xl font-semibold text-ink">
-          Как установить на Android и синхронизировать устройства
+          Как установить на компьютер, телефон и синхронизировать устройства
         </h2>
         <div className="space-y-3 text-sm text-ink-muted leading-relaxed">
           <div className="flex items-start gap-3">
-            <Smartphone className="w-5 h-5 text-sage shrink-0 mt-0.5" />
+            <Globe className="w-5 h-5 text-sage shrink-0 mt-0.5" />
             <p>
-              <strong className="text-ink">Android и iPhone:</strong> откройте приложение в Chrome, Edge или Safari, нажмите «Установить YarnMate» или «Добавить на главный экран». Иконка появится среди приложений и будет работать в полноэкранном режиме даже без сети.
+              <strong className="text-ink">Компьютер (Windows, macOS, Linux):</strong> откройте YarnMate в Google Chrome, Microsoft Edge или Яндекс Браузере и нажмите кнопку «Установить на компьютер» (или значок установки в правой части адресной строки). На macOS в Safari выберите «Файл» → «Добавить в Dock…». Программа появится в меню «Пуск» / Launchpad и будет запускаться в отдельном окне.
             </p>
           </div>
           <div className="flex items-start gap-3">
-            <Globe className="w-5 h-5 text-sage shrink-0 mt-0.5" />
+            <Smartphone className="w-5 h-5 text-sage shrink-0 mt-0.5" />
             <p>
-              <strong className="text-ink">Компьютер и браузер:</strong> интерфейс адаптирован под любой экран, а на странице счётчика работают горячие клавиши (Пробел / стрелки вверх и вниз).
+              <strong className="text-ink">Android и iPhone:</strong> откройте приложение в Chrome, Edge или Safari, нажмите «Установить YarnMate» или «На экран Домой». Иконка появится среди приложений и будет работать в полноэкранном режиме даже без сети.
             </p>
           </div>
           <div className="flex items-start gap-3">

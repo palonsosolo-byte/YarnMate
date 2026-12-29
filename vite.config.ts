@@ -28,9 +28,15 @@ export default defineConfig(() => {
           theme_color: '#2D6A56',
           background_color: '#F7F6F3',
           display: 'standalone',
+          display_override: ['standalone'],
           start_url: base,
           scope: base,
           lang: 'ru',
+          categories: ['lifestyle', 'productivity', 'utilities'],
+          prefer_related_applications: false,
+          launch_handler: {
+            client_mode: 'focus-existing',
+          },
           icons: [
             {
               src: `${base}pwa-192x192.png`,
@@ -54,8 +60,22 @@ export default defineConfig(() => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           runtimeCaching: [
+            {
+              urlPattern: /\/src\/assets\/.*\.(?:jpg|jpeg|png|webp|svg)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'yarnmate-assets-cache',
+                expiration: {
+                  maxEntries: 100,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
+  Check,
   Clock,
   Cloud,
   CloudOff,
@@ -8,6 +9,7 @@ import {
   Info,
   LogOut,
   Moon,
+  Palette,
   RefreshCw,
   RotateCcw,
   Sun,
@@ -15,7 +17,15 @@ import {
   UserRound,
   Vibrate,
 } from 'lucide-react';
-import { AppState } from '../types/knitpet';
+import {
+  ACCENT_THEMES,
+  buildCustomThemeTokens,
+  CUSTOM_COLOR_QUICK_SWATCHES,
+  DEFAULT_ACCENT_THEME,
+  DEFAULT_CUSTOM_ACCENT_HEX,
+  normalizeHex,
+} from '../data/themes';
+import { AccentThemeId, AppState } from '../types/knitpet';
 import { CloudSyncStatus } from '../firebase/syncService';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
@@ -38,6 +48,8 @@ interface SettingsViewProps {
   onCloudPullNow: () => void;
   onLogoutProfile: () => void;
   onToggleTheme: () => void;
+  onSetAccentTheme: (accentTheme: AccentThemeId) => void;
+  onSetCustomAccentHex: (hex: string) => void;
   onToggleHaptics: () => void;
   onRequestNotifications: () => void;
   onSetBreakInterval: (min: 30 | 45 | 60) => void;
@@ -101,6 +113,8 @@ export function SettingsView({
   onCloudPullNow,
   onLogoutProfile,
   onToggleTheme,
+  onSetAccentTheme,
+  onSetCustomAccentHex,
   onToggleHaptics,
   onRequestNotifications,
   onSetBreakInterval,
@@ -112,6 +126,22 @@ export function SettingsView({
   const fileRef = useRef<HTMLInputElement>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const isDark = state.theme === 'dark';
+  const activeAccent = state.accentTheme ?? DEFAULT_ACCENT_THEME;
+  const activeCustomHex = normalizeHex(state.customAccentHex);
+  const [hexDraft, setHexDraft] = useState(activeCustomHex);
+
+  useEffect(() => {
+    setHexDraft(activeCustomHex);
+  }, [activeCustomHex]);
+
+  const customPreview = buildCustomThemeTokens(
+    activeCustomHex,
+    isDark ? 'dark' : 'light'
+  );
+  const activeThemeLabel =
+    activeAccent === 'custom'
+      ? `Свой цвет (${activeCustomHex})`
+      : ACCENT_THEMES.find((t) => t.id === activeAccent)?.name ?? 'Шалфейная классика';
 
   /** Чтение выбранного JSON-файла резервной копии и передача на восстановление. */
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -263,6 +293,206 @@ export function SettingsView({
           <M3Switch checked={isDark} onChange={onToggleTheme} label="Вечерняя тёмная тема" />
         </div>
 
+        {/* Выбор вязаной палитры и своего акцентного цвета */}
+        <div className="p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="w-10 h-10 rounded-full bg-md-primary-container text-md-on-primary-container flex items-center justify-center shrink-0">
+                <Palette className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink">Палитра и акцентный цвет</p>
+                <p className="text-xs text-ink-muted truncate">
+                  Сейчас: {activeThemeLabel} · адаптируется под светлый и тёмный режим
+                </p>
+              </div>
+            </div>
+
+            {activeAccent !== DEFAULT_ACCENT_THEME && (
+              <button
+                type="button"
+                onClick={() => onSetAccentTheme(DEFAULT_ACCENT_THEME)}
+                className="min-h-[38px] px-3.5 rounded-full bg-md-container-high text-xs font-semibold text-ink hover:bg-md-container-highest transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Сбросить к базовой
+              </button>
+            )}
+          </div>
+
+          <div
+            role="radiogroup"
+            aria-label="Палитра оформления интерфейса"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+          >
+            {ACCENT_THEMES.map((preset) => {
+              const selected = activeAccent === preset.id;
+              const swatches = isDark ? preset.swatchesDark : preset.swatchesLight;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => onSetAccentTheme(preset.id)}
+                  className={`min-h-[60px] p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    selected
+                      ? 'bg-surface border-sage ring-1 ring-sage/40'
+                      : 'bg-surface-alt border-hairline hover:bg-surface'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="flex items-center -space-x-1.5 shrink-0" aria-hidden="true">
+                      <span
+                        className="w-5 h-5 rounded-full border border-black/15 dark:border-white/20"
+                        style={{ backgroundColor: swatches[0] }}
+                      />
+                      <span
+                        className="w-5 h-5 rounded-full border border-white/80 dark:border-black/40"
+                        style={{ backgroundColor: swatches[1] }}
+                      />
+                      <span
+                        className="w-5 h-5 rounded-full border border-black/10 dark:border-white/15"
+                        style={{ backgroundColor: swatches[2] }}
+                      />
+                    </span>
+                    <div className="min-w-0">
+                      <span className="block text-sm font-semibold text-ink truncate">
+                        {preset.name}
+                      </span>
+                      <span className="block text-xs text-ink-muted truncate">
+                        {preset.subtitle}
+                      </span>
+                    </div>
+                  </div>
+
+                  {selected && (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-sage shrink-0">
+                      <Check className="w-4 h-4" />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {/* Карточка ручного выбора цвета */}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={activeAccent === 'custom'}
+              onClick={() => onSetAccentTheme('custom')}
+              className={`min-h-[60px] p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                activeAccent === 'custom'
+                  ? 'bg-surface border-sage ring-1 ring-sage/40'
+                  : 'bg-surface-alt border-hairline hover:bg-surface'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="flex items-center -space-x-1.5 shrink-0" aria-hidden="true">
+                  <span
+                    className="w-5 h-5 rounded-full border border-black/15 dark:border-white/20"
+                    style={{ backgroundColor: customPreview.tokens['--kp-canvas'] }}
+                  />
+                  <span
+                    className="w-5 h-5 rounded-full border border-white/80 dark:border-black/40"
+                    style={{ backgroundColor: customPreview.effectiveAccent }}
+                  />
+                  <span
+                    className="w-5 h-5 rounded-full border border-black/10 dark:border-white/15"
+                    style={{ backgroundColor: customPreview.tokens['--md-primary-container'] }}
+                  />
+                </span>
+                <div className="min-w-0">
+                  <span className="block text-sm font-semibold text-ink truncate">
+                    Свой цвет
+                  </span>
+                  <span className="block text-xs text-ink-muted truncate">
+                    Любой оттенок с автоподбором тона
+                  </span>
+                </div>
+              </div>
+
+              {activeAccent === 'custom' && (
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-sage shrink-0">
+                  <Check className="w-4 h-4" />
+                </span>
+              )}
+            </button>
+          </div>
+
+          {activeAccent === 'custom' && (
+            <div className="pt-3 border-t border-hairline space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <label className="relative w-11 h-11 rounded-xl border border-hairline overflow-hidden cursor-pointer shrink-0 block">
+                    <input
+                      type="color"
+                      aria-label="Выбрать свой цвет акцента"
+                      value={activeCustomHex}
+                      onChange={(e) => onSetCustomAccentHex(e.target.value)}
+                      className="absolute inset-0 w-full h-full cursor-pointer opacity-0"
+                    />
+                    <span
+                      className="block w-full h-full"
+                      style={{ backgroundColor: activeCustomHex }}
+                    />
+                  </label>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      aria-label="Hex-код акцентного цвета"
+                      value={hexDraft}
+                      maxLength={7}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase();
+                        setHexDraft(val);
+                        if (/^#[0-9A-F]{6}$/.test(val)) {
+                          onSetCustomAccentHex(val);
+                        }
+                      }}
+                      onBlur={() => setHexDraft(activeCustomHex)}
+                      placeholder={DEFAULT_CUSTOM_ACCENT_HEX}
+                      className="w-28 h-10 px-3 rounded-xl border border-hairline bg-surface font-mono text-xs font-semibold text-ink uppercase focus:outline-none focus:border-sage"
+                    />
+                  </div>
+                </div>
+
+                <span className="inline-flex items-center min-h-[38px] px-4 rounded-full bg-sage text-white text-xs font-semibold">
+                  Пример кнопки
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {CUSTOM_COLOR_QUICK_SWATCHES.map((swatch) => {
+                    const isPicked = activeCustomHex === swatch;
+                    return (
+                      <button
+                        key={swatch}
+                        type="button"
+                        aria-label={`Выбрать оттенок ${swatch}`}
+                        onClick={() => onSetCustomAccentHex(swatch)}
+                        className={`w-8 h-8 rounded-full border transition-transform cursor-pointer ${
+                          isPicked
+                            ? 'scale-110 ring-2 ring-ink ring-offset-2 ring-offset-surface border-white'
+                            : 'border-black/15 dark:border-white/20 hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: swatch }}
+                      />
+                    );
+                  })}
+                </div>
+
+                {customPreview.contrastAdjusted && (
+                  <span className="text-xs text-ink-muted">
+                    Яркость скорректирована для чёткого текста на кнопках
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="p-5 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <span className="w-10 h-10 rounded-full bg-md-container-high text-ink flex items-center justify-center shrink-0">
@@ -339,13 +569,13 @@ export function SettingsView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-lg font-semibold text-ink">
-              Данные и установка приложения
+              Установка программы и резервная копия
             </h2>
             <p className="text-xs text-ink-muted mt-0.5">
-              Проекты, склад пряжи, схемы и питомец сохраняются в localStorage и IndexedDB.
+              Устанавливается на компьютер (Windows, macOS, Linux) и телефон как отдельное окно. Данные хранятся локально и в облаке.
             </p>
           </div>
-          <PWAInstallButton compact />
+          <PWAInstallButton compact showInstalledStatus />
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -397,7 +627,7 @@ export function SettingsView({
           </span>
           <div>
             <p className="text-sm font-semibold text-ink">О приложении YarnMate</p>
-            <p className="text-xs text-ink-muted">Версия, возможности, запуск на Android и в браузере</p>
+            <p className="text-xs text-ink-muted">Версия, возможности, установка на компьютер и телефон</p>
           </div>
         </div>
         <span className="text-xs font-semibold text-sage whitespace-nowrap">Открыть</span>

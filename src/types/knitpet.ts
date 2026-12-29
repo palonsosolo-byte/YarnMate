@@ -5,6 +5,7 @@ export type TabId =
   | 'pet'
   | 'projects'
   | 'patterns'
+  | 'quests'
   | 'stats'
   | 'settings'
   | 'about';
@@ -204,6 +205,19 @@ export interface PetState {
   lastKnitAt: number; // epoch ms
 }
 
+export type QuestDifficulty = 'easy' | 'medium' | 'weekly';
+export type QuestPeriod = 'daily' | 'weekly';
+export type QuestKind =
+  | 'rows'
+  | 'minutes'
+  | 'streak_days'
+  | 'weekly_active_days'
+  | 'note'
+  | 'reminder'
+  | 'break'
+  | 'section'
+  | 'photo';
+
 export interface DailyChallengeRecord {
   date: string; // YYYY-MM-DD
   challengeId: string;
@@ -214,7 +228,28 @@ export interface DailyChallengeRecord {
   rewardCoins: number;
   completed: boolean;
   claimed: boolean;
-  kind: 'rows' | 'minutes' | 'note' | 'reminder' | 'break' | 'section' | 'photo';
+  kind: QuestKind;
+}
+
+export interface QuestRecord {
+  periodKey: string; // YYYY-MM-DD (day or Monday of week)
+  period: QuestPeriod;
+  difficulty: QuestDifficulty;
+  challengeId: string;
+  title: string;
+  description: string;
+  target: number;
+  progress: number;
+  rewardCoins: number;
+  completed: boolean;
+  claimed: boolean;
+  kind: QuestKind;
+}
+
+export interface QuestSlotsState {
+  easyDaily: QuestRecord;
+  mediumDaily: QuestRecord;
+  weekly: QuestRecord;
 }
 
 export interface YarnGameState {
@@ -222,6 +257,16 @@ export interface YarnGameState {
   bonusCoinsToday: number;
   bestScore: number;
 }
+
+export type AccentThemeId =
+  | 'sage_classic'
+  | 'mint_sweater'
+  | 'cashmere_beige'
+  | 'dark_chocolate'
+  | 'lavender_blanket'
+  | 'nordic_denim'
+  | 'warm_terracotta'
+  | 'custom';
 
 export interface AppState {
   version: number;
@@ -239,6 +284,7 @@ export interface AppState {
   secondsAwardedCoinRemainder: number; // track 600 sec = +1 coin
   timer: TimerState;
   dailyChallenge: DailyChallengeRecord;
+  quests: QuestSlotsState;
   pdfMetas: PdfMeta[];
   customCharts: CustomChart[];
   yarnStash: YarnStashItem[];
@@ -246,4 +292,6 @@ export interface AppState {
   hapticsEnabled: boolean;
   notificationsEnabled: boolean;
   theme: ThemeMode;
+  accentTheme?: AccentThemeId;
+  customAccentHex?: string;
 }

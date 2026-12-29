@@ -1,12 +1,15 @@
 import React, { useMemo, useRef } from 'react';
-import { Award, CheckCircle2, Download, Moon, Sun, Upload } from 'lucide-react';
+import { ArrowRight, Award, CheckCircle2, Download, Moon, Sun, Upload } from 'lucide-react';
+import { QUEST_DIFFICULTY_META } from '../data/catalog';
 import { calculateStreak, formatDateKey } from '../storage/storage';
-import { AppState } from '../types/knitpet';
+import { AppState, QuestRecord, QuestSlotsState, TabId } from '../types/knitpet';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface StatsViewProps {
   state: AppState;
-  onClaimChallenge: () => void;
+  quests: QuestSlotsState;
+  onClaimQuest: (slotKey: keyof QuestSlotsState) => void;
+  onNavigate: (tab: TabId) => void;
   onExportJson: () => void;
   onImportJson: (text: string) => void;
   onToggleHaptics: () => void;
@@ -30,7 +33,9 @@ function getQuiltColor(rows: number, mins: number, isDark: boolean): string {
 
 export function StatsView({
   state,
-  onClaimChallenge,
+  quests,
+  onClaimQuest,
+  onNavigate,
   onExportJson,
   onImportJson,
   onToggleHaptics,
@@ -110,11 +115,11 @@ export function StatsView({
     return weeks;
   }, [state.dailyRowsMap, state.dailyMinutesMap]);
 
-  const challenge = state.dailyChallenge;
-  const challengePct = Math.min(
-    100,
-    Math.round((challenge.progress / Math.max(1, challenge.target)) * 100)
-  );
+  const questSlots: { key: keyof QuestSlotsState; quest: QuestRecord }[] = [
+    { key: 'easyDaily', quest: quests.easyDaily },
+    { key: 'mediumDaily', quest: quests.mediumDaily },
+    { key: 'weekly', quest: quests.weekly },
+  ];
 
   const handleImportChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -156,47 +161,89 @@ export function StatsView({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-hairline bg-surface p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-amber">
-              <Award className="w-4 h-4" />
-              <span>Ежедневный вызов · +{challenge.rewardCoins} клубка</span>
-            </div>
-            <h3 className="font-display text-xl font-semibold text-ink">{challenge.title}</h3>
-            <p className="text-sm text-ink-muted">{challenge.description}</p>
+      <section className="rounded-2xl border border-hairline bg-surface p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Award className="w-5 h-5 text-amber" />
+            <h3 className="font-display text-xl font-semibold text-ink">
+              Активные задания (день и неделя)
+            </h3>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('quests')}
+            className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-sage hover:underline cursor-pointer"
+          >
+            Открыть все задания
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
 
-          <div className="shrink-0">
-            {challenge.claimed ? (
-              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-sage">
-                <CheckCircle2 className="w-4 h-4" />
-                Выполнен сегодня
-              </span>
-            ) : challenge.completed ? (
-              <button
-                type="button"
-                onClick={onClaimChallenge}
-                className="px-4 py-2.5 rounded-xl bg-amber text-white text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {questSlots.map(({ key, quest }) => {
+            const meta = QUEST_DIFFICULTY_META[quest.difficulty];
+            const pct = Math.min(
+              100,
+              Math.round((quest.progress / Math.max(1, quest.target)) * 100)
+            );
+            return (
+              <div
+                key={key}
+                className="rounded-2xl bg-surface-alt border border-hairline p-4 flex flex-col justify-between gap-3"
               >
-                Забрать +{challenge.rewardCoins} клубка
-              </button>
-            ) : (
-              <span className="font-mono text-sm font-semibold text-ink tabular-nums">
-                {Math.min(challenge.progress, challenge.target)} / {challenge.target}
-              </span>
-            )}
-          </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+                    <span className="font-semibold text-ink">
+                      {meta.label} · {meta.periodLabel}
+                    </span>
+                    <span className="font-mono font-semibold text-amber tabular-nums">
+                      +{quest.rewardCoins} кл.
+                    </span>
+                  </div>
+                  <h4 className="font-display text-base font-semibold text-ink">{quest.title}</h4>
+                  <p className="text-xs text-ink-muted">{quest.description}</p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="h-2 rounded-full bg-surface-muted overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        quest.difficulty === 'weekly' && !quest.completed ? 'bg-sage' : 'bg-amber'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    {quest.claimed ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-sage">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Выполнено
+                      </span>
+                    ) : quest.completed ? (
+                      <button
+                        type="button"
+                        onClick={() => onClaimQuest(key)}
+                        className="w-full px-3 py-2 rounded-xl bg-amber text-white text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                      >
+                        Забрать +{quest.rewardCoins} кл.
+                      </button>
+                    ) : (
+                      <>
+                        <span className="text-xs text-ink-muted">{meta.cadenceHint}</span>
+                        <span className="font-mono text-xs font-semibold text-ink tabular-nums">
+                          {Math.min(quest.progress, quest.target)} / {quest.target}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
-        <div className="mt-4 h-2 rounded-full bg-surface-muted overflow-hidden">
-          <div
-            className="h-full bg-amber transition-all duration-300"
-            style={{ width: `${challengePct}%` }}
-          />
-        </div>
-        <p className="mt-2 text-xs text-ink-muted">
-          Не выполнили сегодня — ничего страшного, завтра появится новое уютное задание без наказаний.
+        <p className="text-xs text-ink-muted">
+          Не выполнили сегодня или на этой неделе — ничего страшного, в следующем периоде появятся новые уютные задания без наказаний.
         </p>
       </section>
 
@@ -302,7 +349,7 @@ export function StatsView({
               Все данные хранятся локально на этом устройстве (localStorage и IndexedDB).
             </p>
           </div>
-          <PWAInstallButton />
+          <PWAInstallButton showInstalledStatus />
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-hairline">

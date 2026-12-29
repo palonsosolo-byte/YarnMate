@@ -56,6 +56,14 @@ service cloud.firestore {
         && (val.size() == 0 || val[0] is map);
     }
 
+    function isValidQuestsMap(quests) {
+      return quests is map
+        && quests.keys().hasOnly(['easyDaily', 'mediumDaily', 'weekly'])
+        && (!('easyDaily' in quests) || quests.easyDaily is map)
+        && (!('mediumDaily' in quests) || quests.mediumDaily is map)
+        && (!('weekly' in quests) || quests.weekly is map);
+    }
+
     function isValidAppData(appData) {
       return appData is map
         && appData.keys().hasAll([
@@ -95,13 +103,16 @@ service cloud.firestore {
           'secondsAwardedCoinRemainder',
           'timer',
           'dailyChallenge',
+          'quests',
           'pdfMetas',
           'customCharts',
           'yarnStash',
           'activePatternId',
           'hapticsEnabled',
           'notificationsEnabled',
-          'theme'
+          'theme',
+          'accentTheme',
+          'customAccentHex'
         ])
         && appData.version is int
         && appData.version >= 1
@@ -117,6 +128,7 @@ service cloud.firestore {
         && (!('yarnGame' in appData) || appData.yarnGame is map)
         && appData.timer is map
         && appData.dailyChallenge is map
+        && (!('quests' in appData) || isValidQuestsMap(appData.quests))
         && appData.dailyRowsMap is map
         && appData.dailyRowsMap.size() <= 2000
         && appData.dailyMinutesMap is map
@@ -134,7 +146,18 @@ service cloud.firestore {
         && appData.secondsAwardedCoinRemainder >= 0
         && appData.hapticsEnabled is bool
         && appData.notificationsEnabled is bool
-        && appData.theme in ['light', 'dark'];
+        && appData.theme in ['light', 'dark']
+        && (!('accentTheme' in appData) || appData.accentTheme in [
+          'sage_classic',
+          'mint_sweater',
+          'cashmere_beige',
+          'dark_chocolate',
+          'lavender_blanket',
+          'nordic_denim',
+          'warm_terracotta',
+          'custom'
+        ])
+        && (!('customAccentHex' in appData) || (appData.customAccentHex is string && appData.customAccentHex.size() == 7 && appData.customAccentHex.matches('^#[0-9a-fA-F]{6}$')));
     }
 
     function isValidUserSyncState(data, userId) {

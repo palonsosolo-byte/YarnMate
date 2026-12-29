@@ -24,6 +24,7 @@ import { BottomNavBar } from './components/navigation/BottomNavBar';
 import { NavDestination, TopAppBar } from './components/navigation/TopAppBar';
 import { AboutView } from './pages/AboutView';
 import { HomeView } from './pages/HomeView';
+import { QuestsView } from './pages/QuestsView';
 import { SettingsView } from './pages/SettingsView';
 import { ProfileAuthView } from './pages/ProfileAuthView';
 import {
@@ -41,6 +42,7 @@ import {
   getPetLevelInfo,
   PET_CATALOG,
 } from './data/catalog';
+import { applyThemeToDocument, normalizeHex } from './data/themes';
 import {
   createInitialState,
   createResetState,
@@ -48,9 +50,12 @@ import {
   formatDateKey,
   loadState,
   loadProfileState,
+  normalizeLoadedAppState,
   parseImportedJson,
+  questToLegacyDailyChallenge,
   saveState,
   saveProfileState,
+  syncQuestSlotsWithActivity,
 } from './storage/storage';
 import { clearAllMedia } from './storage/idb';
 import {
@@ -62,6 +67,7 @@ import {
   LocalProfile,
 } from './storage/profiles';
 import {
+  AccentThemeId,
   AppState,
   CounterKind,
   CustomChart,
@@ -70,6 +76,8 @@ import {
   PetSpecies,
   Project,
   ProjectStatus,
+  QuestKind,
+  QuestSlotsState,
   TabId,
   WallFrame,
   YarnStashItem,
@@ -136,9 +144,25 @@ export default function App() {
   const triggerPrint = useCallback((target: PrintTarget) => {
     if (!target) return;
     setPrintTarget(target);
-    window.setTimeout(() => {
+    window.setTimeout(async () => {
+      const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('.kp-print-sheet img'));
+      if (imgs.length > 0) {
+        await Promise.race([
+          Promise.all(
+            imgs.map((img) =>
+              img.complete
+                ? Promise.resolve()
+                : new Promise<void>((resolve) => {
+                    img.addEventListener('load', () => resolve(), { once: true });
+                    img.addEventListener('error', () => resolve(), { once: true });
+                  })
+            )
+          ),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 700)),
+        ]);
+      }
       window.print();
-    }, 90);
+    }, 100);
   }, []);
 
   useEffect(() => {
@@ -212,13 +236,17 @@ export default function App() {
         if (!snap.appData || !Array.isArray(snap.appData.projects)) return;
         lastPushedTsRef.current = snap.clientUpdatedAt;
         isApplyingRemoteRef.current = true;
-        setState((prev) => ({
-          ...prev,
-          ...snap.appData,
-          yarnStash: snap.appData.yarnStash ?? prev.yarnStash,
-          customCharts: snap.appData.customCharts ?? prev.customCharts,
-          pdfMetas: snap.appData.pdfMetas ?? prev.pdfMetas,
-        }));
+        setState((prev) =>
+          normalizeLoadedAppState(
+            {
+              ...snap.appData,
+              yarnStash: snap.appData.yarnStash ?? prev.yarnStash,
+              customCharts: snap.appData.customCharts ?? prev.customCharts,
+              pdfMetas: snap.appData.pdfMetas ?? prev.pdfMetas,
+            },
+            prev
+          )
+        );
         setCloudLastSyncAt(snap.clientUpdatedAt);
         setCloudStatus('synced');
         window.setTimeout(() => {
@@ -276,15 +304,10 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [state, authReady, cloudUser, cloudConflict]);
 
-  // Apply light/dark theme class on <html> and sync browser theme-color meta
+  // Apply light/dark mode + knitted accent palette CSS tokens on <html>
   useEffect(() => {
-    const isDark = state.theme === 'dark';
-    document.documentElement.classList.toggle('dark', isDark);
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#141917' : '#2D6A56');
-    }
-  }, [state.theme]);
+    applyThemeToDocument(state.theme, state.accentTheme, state.customAccentHex);
+  }, [state.theme, state.accentTheme, state.customAccentHex]);
 
   useEffect(() => {
     if (!state.timer.isRunning) return;
@@ -359,18 +382,61 @@ export default function App() {
     );
   }, [state.projects, state.activeProjectId]);
 
+  const activeQuests = useMemo(
+    () =>
+      syncQuestSlotsWithActivity(
+        state.quests,
+        state.dailyChallenge,
+        state.dailyRowsMap,
+        state.dailyMinutesMap
+      ),
+    [state.quests, state.dailyChallenge, state.dailyRowsMap, state.dailyMinutesMap]
+  );
+
+  const claimableQuestsCount = useMemo(
+    () =>
+      [activeQuests.easyDaily, activeQuests.mediumDaily, activeQuests.weekly].filter(
+        (q) => q.completed && !q.claimed
+      ).length,
+    [activeQuests]
+  );
+
   const advanceChallenge = (
     draft: AppState,
-    kind: AppState['dailyChallenge']['kind'],
+    kind: QuestKind,
     amount = 1
   ) => {
-    if (draft.dailyChallenge.completed || draft.dailyChallenge.kind !== kind) return;
-    const nextProgress = draft.dailyChallenge.progress + amount;
-    draft.dailyChallenge = {
-      ...draft.dailyChallenge,
-      progress: nextProgress,
-      completed: nextProgress >= draft.dailyChallenge.target,
+    const synced = syncQuestSlotsWithActivity(
+      draft.quests,
+      draft.dailyChallenge,
+      draft.dailyRowsMap,
+      draft.dailyMinutesMap
+    );
+
+    const isActivityDriven =
+      kind === 'rows' ||
+      kind === 'minutes' ||
+      kind === 'streak_days' ||
+      kind === 'weekly_active_days';
+
+    const updateSlot = (slot: QuestSlotsState[keyof QuestSlotsState]) => {
+      if (isActivityDriven || slot.completed || slot.kind !== kind) return slot;
+      const nextProgress = slot.progress + amount;
+      return {
+        ...slot,
+        progress: nextProgress,
+        completed: nextProgress >= slot.target,
+      };
     };
+
+    const nextQuests: QuestSlotsState = {
+      easyDaily: updateSlot(synced.easyDaily),
+      mediumDaily: updateSlot(synced.mediumDaily),
+      weekly: updateSlot(synced.weekly),
+    };
+
+    draft.quests = nextQuests;
+    draft.dailyChallenge = questToLegacyDailyChallenge(nextQuests.easyDaily);
   };
 
   // Counter update handler with linked repeat/section cycle automation
@@ -956,13 +1022,17 @@ export default function App() {
       }
       lastPushedTsRef.current = snap.clientUpdatedAt;
       isApplyingRemoteRef.current = true;
-      setState((prev) => ({
-        ...prev,
-        ...snap.appData,
-        yarnStash: snap.appData.yarnStash ?? prev.yarnStash,
-        customCharts: snap.appData.customCharts ?? prev.customCharts,
-        pdfMetas: snap.appData.pdfMetas ?? prev.pdfMetas,
-      }));
+      setState((prev) =>
+        normalizeLoadedAppState(
+          {
+            ...snap.appData,
+            yarnStash: snap.appData.yarnStash ?? prev.yarnStash,
+            customCharts: snap.appData.customCharts ?? prev.customCharts,
+            pdfMetas: snap.appData.pdfMetas ?? prev.pdfMetas,
+          },
+          prev
+        )
+      );
       cloudInitializedRef.current = true;
       setCloudLastSyncAt(snap.clientUpdatedAt);
       setCloudStatus('synced');
@@ -1091,17 +1161,36 @@ export default function App() {
     showNotice('Схема удалена');
   };
 
-  const handleClaimChallenge = () => {
-    setState((prev) => {
-      if (!prev.dailyChallenge.completed || prev.dailyChallenge.claimed) return prev;
-      return {
-        ...prev,
-        yarnCoins: prev.yarnCoins + prev.dailyChallenge.rewardCoins,
-        dailyChallenge: { ...prev.dailyChallenge, claimed: true },
-      };
-    });
-    showNotice('Награда получена!');
-  };
+  const handleClaimQuest = useCallback(
+    (slotKey: keyof QuestSlotsState) => {
+      let claimedCoins = 0;
+      setState((prev) => {
+        const synced = syncQuestSlotsWithActivity(
+          prev.quests,
+          prev.dailyChallenge,
+          prev.dailyRowsMap,
+          prev.dailyMinutesMap
+        );
+        const slot = synced[slotKey];
+        if (!slot.completed || slot.claimed) return prev;
+        claimedCoins = slot.rewardCoins;
+        const nextQuests: QuestSlotsState = {
+          ...synced,
+          [slotKey]: { ...slot, claimed: true },
+        };
+        return {
+          ...prev,
+          yarnCoins: prev.yarnCoins + slot.rewardCoins,
+          quests: nextQuests,
+          dailyChallenge: questToLegacyDailyChallenge(nextQuests.easyDaily),
+        };
+      });
+      if (claimedCoins > 0) {
+        showNotice(`Награда получена: +${claimedCoins} кл.!`);
+      }
+    },
+    [showNotice]
+  );
 
   const handleImportJson = (text: string) => {
     const parsed = parseImportedJson(text);
@@ -1166,6 +1255,21 @@ export default function App() {
     }));
   };
 
+  const handleSetAccentTheme = (accentTheme: AccentThemeId) => {
+    setState((prev) => ({
+      ...prev,
+      accentTheme,
+    }));
+  };
+
+  const handleSetCustomAccentHex = (hex: string) => {
+    setState((prev) => ({
+      ...prev,
+      accentTheme: 'custom',
+      customAccentHex: normalizeHex(hex),
+    }));
+  };
+
   const isDark = state.theme === 'dark';
 
   if (!activeProfile) {
@@ -1185,6 +1289,7 @@ export default function App() {
           activeTab={activeTab}
           desktopItems={DESKTOP_NAV_ITEMS}
           isDark={isDark}
+          claimableQuestsCount={claimableQuestsCount}
           onSelectTab={setActiveTab}
           onCreateProject={() => {
             setActiveTab('projects');
@@ -1221,7 +1326,7 @@ export default function App() {
                   <span className="text-sm font-medium text-ink whitespace-nowrap">{pet.name}</span>
                 </button>
               ))}
-              <PWAInstallButton compact />
+              <PWAInstallButton compact showFallbackGuide={false} />
             </div>
           </div>
         )}
@@ -1229,6 +1334,7 @@ export default function App() {
         {activeTab === 'home' && (
           <HomeView
             state={state}
+            quests={activeQuests}
             activeProject={activeProject}
             onNavigate={setActiveTab}
             onQuickAddRow={() => handleChangeCounter('rows', 1)}
@@ -1236,7 +1342,7 @@ export default function App() {
               setActiveTab('projects');
               setCreateProjectSignal((s) => s + 1);
             }}
-            onClaimChallenge={handleClaimChallenge}
+            onClaimQuest={handleClaimQuest}
           />
         )}
 
@@ -1317,10 +1423,21 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'quests' && (
+          <QuestsView
+            state={state}
+            quests={activeQuests}
+            onClaimQuest={handleClaimQuest}
+            onNavigate={setActiveTab}
+          />
+        )}
+
         {activeTab === 'stats' && (
           <StatsView
             state={state}
-            onClaimChallenge={handleClaimChallenge}
+            quests={activeQuests}
+            onClaimQuest={handleClaimQuest}
+            onNavigate={setActiveTab}
             onExportJson={() => {
               exportStateAsJson(state);
               showNotice('JSON-копия сохранена');
@@ -1355,6 +1472,8 @@ export default function App() {
             onCloudPullNow={handleCloudPullNow}
             onLogoutProfile={handleLogoutProfile}
             onToggleTheme={handleToggleTheme}
+            onSetAccentTheme={handleSetAccentTheme}
+            onSetCustomAccentHex={handleSetCustomAccentHex}
             onToggleHaptics={() =>
               setState((prev) => ({ ...prev, hapticsEnabled: !prev.hapticsEnabled }))
             }
@@ -1441,13 +1560,17 @@ export default function App() {
                 onClick={() => {
                   lastPushedTsRef.current = cloudConflict.clientUpdatedAt;
                   isApplyingRemoteRef.current = true;
-                  setState((prev) => ({
-                    ...prev,
-                    ...cloudConflict.appData,
-                    yarnStash: cloudConflict.appData.yarnStash ?? prev.yarnStash,
-                    customCharts: cloudConflict.appData.customCharts ?? prev.customCharts,
-                    pdfMetas: cloudConflict.appData.pdfMetas ?? prev.pdfMetas,
-                  }));
+                  setState((prev) =>
+                    normalizeLoadedAppState(
+                      {
+                        ...cloudConflict.appData,
+                        yarnStash: cloudConflict.appData.yarnStash ?? prev.yarnStash,
+                        customCharts: cloudConflict.appData.customCharts ?? prev.customCharts,
+                        pdfMetas: cloudConflict.appData.pdfMetas ?? prev.pdfMetas,
+                      },
+                      prev
+                    )
+                  );
                   setCloudLastSyncAt(cloudConflict.clientUpdatedAt);
                   setCloudConflict(null);
                   cloudInitializedRef.current = true;

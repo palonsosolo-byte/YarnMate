@@ -1,4 +1,11 @@
-import { FRAME_CATALOG, PET_CATALOG, PROJECT_TYPES, YARN_WEIGHTS } from '../data/catalog';
+import {
+  FRAME_CATALOG,
+  getPetLevelInfo,
+  getPetStageVisual,
+  PET_CATALOG,
+  PROJECT_TYPES,
+  YARN_WEIGHTS,
+} from '../data/catalog';
 import { getPhoto } from '../storage/idb';
 import { formatDateKey } from '../storage/storage';
 import { AppState, Project, WallFrame, YarnStashItem } from '../types/knitpet';
@@ -80,6 +87,8 @@ export async function exportProjectPng(project: Project, state: AppState): Promi
   const frameId: WallFrame = project.wallFrameId ?? state.pet.activeFrame;
   const frame = FRAME_CATALOG.find((f) => f.id === frameId) ?? FRAME_CATALOG[0];
   const { evenings, totalMinutes } = getProjectSessionStats(project, state);
+  const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
+  const petVisual = getPetStageVisual(state.pet.species, project.endPetLevel ?? levelInfo.level);
   const petName = PET_CATALOG.find((p) => p.id === state.pet.species)?.name ?? 'Спутник';
 
   ctx.fillStyle = '#F7F6F3';
@@ -190,26 +199,47 @@ export async function exportProjectPng(project: Project, state: AppState): Promi
     y = wrapText(ctx, project.notes.replace(/[*#_`-]+/g, ' ').trim(), 86, y + 6, 788, 30, 3);
   }
 
-  // Footer line
+  // Footer line with updated Pixar pet avatar
   ctx.strokeStyle = '#E3E0D8';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(86, 1086);
-  ctx.lineTo(874, 1086);
+  ctx.moveTo(86, 1068);
+  ctx.lineTo(874, 1068);
   ctx.stroke();
 
+  const petImg = new Image();
+  petImg.crossOrigin = 'anonymous';
+  await new Promise<void>((res) => {
+    petImg.onload = () => res();
+    petImg.onerror = () => res();
+    petImg.src = petVisual.image;
+  });
+
+  const hasPetImg = petImg.complete && petImg.naturalWidth > 0;
+  if (hasPetImg) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(122, 1122, 36, 0, Math.PI * 2);
+    ctx.fillStyle = '#F7F6F3';
+    ctx.fill();
+    ctx.clip();
+    ctx.drawImage(petImg, 86, 1086, 72, 72);
+    ctx.restore();
+  }
+
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#2D6A56';
   ctx.font = '600 22px system-ui, sans-serif';
   ctx.fillText(
-    `Вместе с ${state.pet.name} (${petName})  ·  ур. ${project.startPetLevel} → ${project.endPetLevel ?? project.startPetLevel}`,
-    86,
-    1126
+    `Вместе с ${state.pet.name} (${petName})  ·  ур. ${project.startPetLevel} → ${project.endPetLevel ?? levelInfo.level}`,
+    hasPetImg ? 174 : 86,
+    1129
   );
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#5B6460';
   ctx.font = '500 20px system-ui, sans-serif';
-  ctx.fillText(project.finishedDate ?? project.startDate, 874, 1126);
+  ctx.fillText(project.finishedDate ?? project.startDate, 874, 1129);
 
   const safeName = project.name.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '-').replace(/^-|-$/g, '') || 'project';
   triggerDownload(canvas.toDataURL('image/png'), `yarnmate-${safeName}.png`);

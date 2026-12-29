@@ -10,33 +10,35 @@ import {
   Settings,
   Sparkles,
 } from 'lucide-react';
-import { getPetLevelInfo, PET_CATALOG, PROJECT_TYPES } from '../data/catalog';
+import { getPetLevelInfo, PET_CATALOG, PROJECT_TYPES, QUEST_DIFFICULTY_META } from '../data/catalog';
 import { isPetDrowsy } from '../storage/storage';
-import { AppState, Project, TabId } from '../types/knitpet';
+import { AppState, Project, QuestRecord, QuestSlotsState, TabId } from '../types/knitpet';
 import { PetPortrait } from '../components/PetPortrait';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface HomeViewProps {
   state: AppState;
+  quests: QuestSlotsState;
   activeProject: Project | null;
   onNavigate: (tab: TabId) => void;
   onQuickAddRow: () => void;
   onCreateProject: () => void;
-  onClaimChallenge: () => void;
+  onClaimQuest: (slotKey: keyof QuestSlotsState) => void;
 }
 
 /**
  * Главная страница приложения в стиле Material Design 3.
  * Показывает сводку по текущему проекту с быстрым добавлением ряда,
- * состояние питомца, ежедневный вызов и быстрый переход ко всем разделам.
+ * состояние питомца, активные задания и быстрый переход ко всем разделам.
  */
 export function HomeView({
   state,
+  quests,
   activeProject,
   onNavigate,
   onQuickAddRow,
   onCreateProject,
-  onClaimChallenge,
+  onClaimQuest,
 }: HomeViewProps) {
   const levelInfo = getPetLevelInfo(state.totalRowsAllTime);
   const drowsy = isPetDrowsy(state.pet.lastKnitAt);
@@ -51,11 +53,11 @@ export function HomeView({
     (state.yarnStash ?? []).reduce((sum, y) => sum + Math.max(0, y.skeinsTotal - y.skeinsUsed), 0) * 10
   ) / 10;
 
-  const challenge = state.dailyChallenge;
-  const challengePct = Math.min(
-    100,
-    Math.round((challenge.progress / Math.max(1, challenge.target)) * 100)
-  );
+  const questSlots: { key: keyof QuestSlotsState; quest: QuestRecord }[] = [
+    { key: 'easyDaily', quest: quests.easyDaily },
+    { key: 'mediumDaily', quest: quests.mediumDaily },
+    { key: 'weekly', quest: quests.weekly },
+  ];
 
   // Карточки быстрого доступа к основным модулям приложения
   const quickModules: {
@@ -121,7 +123,7 @@ export function HomeView({
             Уютного вязания
           </h1>
           <p className="mt-1 text-sm text-ink-muted">
-            Единое приложение для Android и браузера — все данные хранятся прямо на устройстве.
+            Единое приложение для компьютера, Android и iOS — работает как отдельная программа даже без интернета.
           </p>
         </div>
         <PWAInstallButton />
@@ -265,41 +267,95 @@ export function HomeView({
         </button>
       </section>
 
-      {/* Ежедневный вызов в стиле M3 Tonal Card */}
-      <section className="rounded-[24px] bg-amber-soft/70 border border-amber/20 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2 text-xs font-semibold text-amber-ink">
-            <Award className="w-4 h-4 shrink-0" />
-            <span>Вызов дня · +{challenge.rewardCoins} клубка</span>
+      {/* Трёхуровневая сводка заданий */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Award className="w-5 h-5 text-amber shrink-0" />
+            <h2 className="font-display text-xl font-semibold text-ink">
+              Задания дня и недели
+            </h2>
           </div>
-          <h3 className="font-display text-lg font-semibold text-ink">{challenge.title}</h3>
-          <div className="w-full max-w-sm h-2 rounded-full bg-surface/70 overflow-hidden mt-2">
-            <div
-              className="h-full rounded-full bg-amber transition-all duration-300"
-              style={{ width: `${challengePct}%` }}
-            />
-          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('quests')}
+            className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-sage hover:underline cursor-pointer"
+          >
+            Все задания и каталог
+            <ArrowRight className="w-4 h-4" />
+          </button>
         </div>
 
-        <div className="shrink-0">
-          {challenge.claimed ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sage">
-              <Sparkles className="w-4 h-4" />
-              Награда получена
-            </span>
-          ) : challenge.completed ? (
-            <button
-              type="button"
-              onClick={onClaimChallenge}
-              className="min-h-[44px] px-5 rounded-full bg-amber text-white text-xs sm:text-sm font-semibold hover:opacity-90 cursor-pointer"
-            >
-              Забрать награду
-            </button>
-          ) : (
-            <span className="font-mono text-sm font-semibold text-amber-ink tabular-nums">
-              {Math.min(challenge.progress, challenge.target)} / {challenge.target}
-            </span>
-          )}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          {questSlots.map(({ key, quest }) => {
+            const meta = QUEST_DIFFICULTY_META[quest.difficulty];
+            const pct = Math.min(
+              100,
+              Math.round((quest.progress / Math.max(1, quest.target)) * 100)
+            );
+            const isWeekly = quest.difficulty === 'weekly';
+            return (
+              <div
+                key={key}
+                className={`rounded-[22px] border p-4 sm:p-5 flex flex-col justify-between gap-3.5 ${
+                  quest.completed && !quest.claimed
+                    ? 'bg-amber-soft/75 border-amber/35'
+                    : isWeekly
+                      ? 'bg-sage-soft/50 border-sage/25'
+                      : 'bg-md-container-low border-md-outline-variant/60'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+                    <span className="font-semibold text-ink">
+                      {meta.label} · {meta.periodLabel}
+                    </span>
+                    <span className="font-mono font-semibold text-amber tabular-nums">
+                      +{quest.rewardCoins} кл.
+                    </span>
+                  </div>
+                  <h3 className="font-display text-base font-semibold text-ink leading-snug">
+                    {quest.title}
+                  </h3>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="h-2 rounded-full bg-surface/80 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        isWeekly && !quest.completed ? 'bg-sage' : 'bg-amber'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    {quest.claimed ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-sage">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Награда получена
+                      </span>
+                    ) : quest.completed ? (
+                      <button
+                        type="button"
+                        onClick={() => onClaimQuest(key)}
+                        className="w-full min-h-[40px] px-4 rounded-full bg-amber text-white text-xs font-semibold hover:opacity-90 cursor-pointer"
+                      >
+                        Забрать +{quest.rewardCoins} кл.
+                      </button>
+                    ) : (
+                      <>
+                        <span className="text-xs text-ink-muted">Прогресс</span>
+                        <span className="font-mono text-xs font-semibold text-ink tabular-nums">
+                          {Math.min(quest.progress, quest.target)} / {quest.target}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
