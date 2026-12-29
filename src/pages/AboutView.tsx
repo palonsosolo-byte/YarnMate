@@ -1,9 +1,15 @@
 import {
+  BarChart3,
+  BookOpen,
+  Calculator,
   CheckCircle2,
+  Cloud,
+  FolderKanban,
   Globe,
-  HardDrive,
+  Hash,
   Heart,
   Layers,
+  Package,
   Smartphone,
   WifiOff,
 } from 'lucide-react';
@@ -16,41 +22,117 @@ interface AboutViewProps {
   onNavigate: (tab: TabId) => void;
 }
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 
 /**
  * Страница информации о приложении YarnMate (Material Design 3 About).
- * Рассказывает о возможностях, единой кодовой базе для Android и браузера,
- * офлайн-хранении данных и способах установки.
+ * Содержит полное описание всех возможностей приложения, статистику локальной
+ * библиотеки, инструкции по установке PWA и переходы к основным разделам.
  */
 export function AboutView({ state, onNavigate }: AboutViewProps) {
   const isOnline = useOnlineStatus();
 
-  const features = [
+  const highlights = [
     {
       icon: Layers,
       title: 'Единый исходный код',
-      desc: 'Одно приложение на React, TypeScript и Tailwind CSS работает в браузере и устанавливается на Android как PWA.',
+      desc: 'Одно приложение на React, TypeScript и Tailwind CSS работает в браузере и устанавливается на Android и iOS как PWA.',
     },
     {
       icon: WifiOff,
       title: 'Полная офлайн-работа',
-      desc: 'Service Worker кэширует интерфейс, а проекты, склад пряжи и схемы доступны без интернета.',
+      desc: 'Service Worker кэширует интерфейс, а проекты, склад пряжи, фото и схемы всегда доступны даже без интернета.',
     },
     {
-      icon: HardDrive,
-      title: 'Локальная приватность',
-      desc: 'Ваши данные хранятся на устройстве в отдельном локальном профиле. Синхронизация между устройствами не выполняется.',
+      icon: Cloud,
+      title: 'Локально или в облаке',
+      desc: 'По умолчанию данные хранятся на устройстве, а при входе через Google автоматически синхронизируются между телефоном и компьютером.',
     },
     {
       icon: Heart,
       title: 'Заботливый компаньон',
-      desc: '7 чиби-питомцев с костюмами, уютной комнатой и мини-игрой — никакого давления или штрафов за перерывы.',
+      desc: '7 питомцев, 7 рамок и уютная мини-игра — никакого давления, таймеров вины или штрафов за перерывы.',
+    },
+  ];
+
+  const modules = [
+    {
+      icon: Hash,
+      tab: 'counter' as TabId,
+      title: 'Счётчики и режим «Одна рука»',
+      points: [
+        'Три счётчика: ряды, секции и повторы с собственными названиями и автоматическим пересчётом циклов раппорта.',
+        'Тап для +1, удержание для −1, свайпы, вибрация на телефоне и горячие клавиши (Пробел / стрелки) на компьютере.',
+        'Режим «Одна рука» на телефоне: крупная панель в зоне большого пальца с кнопками −1 / +1, таймером и выбором правша / левша.',
+        'Таймер сессии, напоминания на нужном ряду и мягкие подсказки о разминке каждые 30, 45 или 60 минут.',
+      ],
+    },
+    {
+      icon: FolderKanban,
+      tab: 'projects' as TabId,
+      title: 'Проекты и стена готовых работ',
+      points: [
+        'Поддержка 8 типов изделий: свитер, кардиган, шарф, шапка, носки, плед, шаль и перчатки.',
+        'Учёт статуса (В работе / На паузе / Готово), спиц, заметок с Markdown, фото прогресса, истории изделия и обеих нитей пряжи.',
+        'Автоматическое списание мотков со склада при завершении и возврат в остаток при повторном открытии проекта.',
+        'Стена готовых работ с галереей завершённых изделий в коллекционных рамках.',
+      ],
+    },
+    {
+      icon: Package,
+      tab: 'projects' as TabId,
+      title: 'Склад пряжи',
+      points: [
+        'Учёт марки, цвета и оттенка, состава, партии/лота, места хранения, веса и метража каждого мотка.',
+        'Ввод метража в режиме «На 100 г» или «За моток» с автоподбором толщины и сохранением точных данных с этикетки.',
+        'Быстрые кнопки списания и возврата (−1, −0.5, +1 моток), поиск, фильтры и привязка к активному проекту.',
+      ],
+    },
+    {
+      icon: Calculator,
+      tab: 'projects' as TabId,
+      title: 'Калькуляторы расхода пряжи и плотности 10×10 см',
+      points: [
+        'Справочник толщины CYC 0–7 + Aran, российские взрослые (42–58) и детские размеры по росту, плюс ручные замеры в см.',
+        'Вязание в 1–8 нитей, поддержка двух разных пряж одновременно с разбивкой по каждой нити и подсказкой спиц.',
+        'Подстановка пряжи прямо со склада, расчёт мотков по реальному весу этикетки, проверка остатка и запись обеих нитей в проект.',
+        'Калькулятор плотности 10×10 см (и любого образца): набор петель, ряды, кратность раппорта, кромочные и запись цели в проект.',
+      ],
+    },
+    {
+      icon: BookOpen,
+      tab: 'patterns' as TabId,
+      title: 'PDF-схемы и редактор узоров',
+      points: [
+        'Просмотрщик PDF-описаний и изображений с перемещаемой полосой подсветки строки и автосдвигом при подсчёте рядов.',
+        'Встроенный редактор схем по клеткам с цветами и условными обозначениями петель (лицевые, изнаночные, накиды, убавки, жгуты).',
+        'Кнопки быстрого счётчика рядов и секций прямо на экране схемы.',
+      ],
+    },
+    {
+      icon: Heart,
+      tab: 'pet' as TabId,
+      title: 'Питомец-компаньон и мини-игра',
+      points: [
+        '7 спутников (Котёнок, Сова, Дракончик, Кролик, Бегемот, Мышонок, Кот-ниндзя) с 4 уровнями редкости и 6 стадиями роста.',
+        '7 декоративных рамок для стены работ и комнаты питомца с фильтрацией по редкости.',
+        'Мини-игра с клубком для заработка бонусных монет, ежедневные спокойные задания и награды за время вязания.',
+      ],
+    },
+    {
+      icon: BarChart3,
+      tab: 'stats' as TabId,
+      title: 'Статистика, экспорт и резервные копии',
+      points: [
+        'Дневники активности по рядам и минутам, история сессий и ежедневное задание.',
+        'Экспорт карточек проектов, стены работ и описи склада пряжи в PNG и печать в PDF без сторонних сервисов.',
+        'Полная резервная копия данных в JSON и опциональная облачная синхронизация через Google (Firebase).',
+      ],
     },
   ];
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6">
       <header className="rounded-[28px] bg-md-container-low border border-md-outline-variant/60 p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
         <div className="flex items-start gap-4">
           <div className="w-16 h-16 rounded-[20px] bg-md-primary-container text-md-on-primary-container flex items-center justify-center font-display text-3xl font-bold shrink-0">
@@ -59,9 +141,12 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
           <div>
             <h1 className="font-display text-3xl font-semibold text-ink">YarnMate</h1>
             <p className="mt-1 text-sm text-ink-muted">
-              Версия {APP_VERSION} · Материал-дизайн 3 (M3)
+              Версия {APP_VERSION} · Трекер вязания с питомцем и умными калькуляторами
             </p>
-            <p className="mt-2 text-xs text-ink-muted flex items-center gap-2">
+            <p className="mt-2 text-sm text-ink leading-relaxed max-w-xl">
+              Уютное офлайн-приложение для вязания: три счётчика с режимом одной руки, склад пряжи, точные калькуляторы расхода и плотности 10×10 см, PDF-схемы, стена работ, облачная синхронизация и заботливый спутник без штрафов.
+            </p>
+            <p className="mt-2.5 text-xs text-ink-muted flex items-center gap-2">
               <span
                 className={`inline-block w-2 h-2 rounded-full ${
                   isOnline ? 'bg-sage' : 'bg-amber'
@@ -77,7 +162,7 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
 
       {/* Ключевые особенности */}
       <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {features.map((item) => {
+        {highlights.map((item) => {
           const Icon = item.icon;
           return (
             <div
@@ -92,6 +177,54 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
             </div>
           );
         })}
+      </section>
+
+      {/* Полное описание всех возможностей */}
+      <section className="space-y-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-sage">
+            Возможности приложения
+          </p>
+          <h2 className="mt-1 font-display text-2xl font-semibold text-ink">
+            Всё для спокойного и точного вязания
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {modules.map((mod) => {
+            const Icon = mod.icon;
+            return (
+              <div
+                key={mod.title}
+                className="rounded-[22px] bg-md-container-low border border-md-outline-variant/55 p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3">
+                    <span className="w-9 h-9 rounded-xl bg-sage-soft text-sage flex items-center justify-center shrink-0">
+                      <Icon className="w-4 h-4" />
+                    </span>
+                    <h3 className="font-display text-base sm:text-lg font-semibold text-ink">
+                      {mod.title}
+                    </h3>
+                  </div>
+                  <ul className="space-y-2 text-xs sm:text-sm text-ink-muted leading-relaxed list-disc pl-4">
+                    {mod.points.map((point) => (
+                      <li key={point}>{point}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate(mod.tab)}
+                  className="self-start text-xs font-semibold text-sage hover:underline cursor-pointer"
+                >
+                  Открыть раздел →
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* Краткая сводка локальной библиотеки */}
@@ -128,19 +261,25 @@ export function AboutView({ state, onNavigate }: AboutViewProps) {
       {/* Инструкция запуска на Android и в браузере */}
       <section className="rounded-[24px] bg-md-container-low border border-md-outline-variant/60 p-6 space-y-4">
         <h2 className="font-display text-xl font-semibold text-ink">
-          Как установить на Android и использовать в браузере
+          Как установить на Android и синхронизировать устройства
         </h2>
         <div className="space-y-3 text-sm text-ink-muted leading-relaxed">
           <div className="flex items-start gap-3">
             <Smartphone className="w-5 h-5 text-sage shrink-0 mt-0.5" />
             <p>
-              <strong className="text-ink">Android (Chrome / Edge):</strong> откройте приложение по ссылке, нажмите кнопку «Установить YarnMate» или меню браузера ⋮ → «Добавить на главный экран». Иконка появится среди приложений и будет открываться на весь экран без рамок браузера.
+              <strong className="text-ink">Android и iPhone:</strong> откройте приложение в Chrome, Edge или Safari, нажмите «Установить YarnMate» или «Добавить на главный экран». Иконка появится среди приложений и будет работать в полноэкранном режиме даже без сети.
             </p>
           </div>
           <div className="flex items-start gap-3">
             <Globe className="w-5 h-5 text-sage shrink-0 mt-0.5" />
             <p>
-              <strong className="text-ink">Компьютер и браузер:</strong> приложение полностью адаптивно и работает в любом современном браузере. Доступны горячие клавиши счётчика (Пробел / стрелки вверх и вниз).
+              <strong className="text-ink">Компьютер и браузер:</strong> интерфейс адаптирован под любой экран, а на странице счётчика работают горячие клавиши (Пробел / стрелки вверх и вниз).
+            </p>
+          </div>
+          <div className="flex items-start gap-3">
+            <Cloud className="w-5 h-5 text-sage shrink-0 mt-0.5" />
+            <p>
+              <strong className="text-ink">Синхронизация между устройствами:</strong> в разделе «Настройки» можно войти через Google, чтобы переносить проекты, склад пряжи, схемы и прогресс питомца между телефоном и компьютером.
             </p>
           </div>
           <div className="flex items-start gap-3">
